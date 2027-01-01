@@ -380,7 +380,7 @@ class NetworkGuardianService : LifecycleService() {
         val stopAction = NotificationCompat.Action.Builder(0, "Stop", stopIntent).build()
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_s_monogram)
-            .setContentTitle("SAYYXF PINGER")
+            .setContentTitle("NetKeeper")
             .setContentText(text)
             .setSubText("Adaptive network guardian")
             .setOngoing(running)
@@ -392,7 +392,7 @@ class NetworkGuardianService : LifecycleService() {
     private fun createChannel() {
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "Pinger monitoring",
+            "NetKeeper monitoring",
             NotificationManager.IMPORTANCE_LOW,
         )
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)

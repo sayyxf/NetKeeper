@@ -102,7 +102,7 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             SayyxfTheme {
-                PingerApp(::startMonitoring, ::stopMonitoring)
+                NetKeeperApp(::startMonitoring, ::stopMonitoring)
             }
         }
     }
@@ -134,7 +134,7 @@ private enum class Page {
 }
 
 @Composable
-private fun PingerApp(start: () -> Unit, stop: () -> Unit) {
+private fun NetKeeperApp(start: () -> Unit, stop: () -> Unit) {
     var page by remember { mutableStateOf(Page.HOME) }
     var enabled by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -750,7 +750,7 @@ private fun SettingsPage() {
 
         SettingSection(
             title = "Behavior",
-            description = "Pinger measures connectivity. It cannot guarantee lower ISP latency or prevent every OEM from stopping background work.",
+            description = "NetKeeper measures connectivity. It cannot guarantee lower ISP latency or prevent every OEM from stopping background work.",
         ) {
             Text("✓ Background foreground service", color = Color(0xFF9FE6B0))
             Text("✓ HEAD request with GET fallback", color = Color(0xFF9FE6B0))
@@ -816,7 +816,7 @@ private fun Brand() {
         Spacer(Modifier.width(10.dp))
         Column {
             Text(
-                text = "SAYYXF PINGER",
+                text = "NETKEEPER",
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.5.sp,
             )

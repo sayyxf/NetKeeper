@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "SAYYXF-PINGER"
+rootProject.name = "NetKeeper"
 include(":app")

@@ -1,10 +1,12 @@
-# SAYYXF PINGER
+# NetKeeper
 
 **Stay connected. Stay in control.**
 
-A lightweight, privacy-friendly Android network keep-alive and HTTPS reachability monitor, built with Kotlin and Jetpack Compose (Material 3). SAYYXF PINGER runs a user-started foreground service that periodically checks whether your connection can actually reach the internet, then shows live latency, packet loss, jitter, data usage and a 0–100 connection quality score.
+A lightweight, privacy-friendly Android network keep-alive and HTTPS reachability monitor, built with Kotlin and Jetpack Compose (Material 3). NetKeeper runs a user-started foreground service that periodically checks whether your connection can actually reach the internet, then shows live latency, packet loss, jitter, data usage and a 0–100 connection quality score.
 
-> HTTP timing is not ICMP ping. SAYYXF PINGER measures HTTPS reachability and application-level response time. It does not tunnel your traffic, does not bypass ISP throttling and does not guarantee lower latency.
+> HTTP timing is not ICMP ping. NetKeeper measures HTTPS reachability and application-level response time. It does not tunnel your traffic, does not bypass ISP throttling and does not guarantee lower latency.
+
+> **Rename note:** NetKeeper is the new name of **SAYYXF PINGER** (renamed in `2.1.0-premium`). The package name (`com.netoptimizer.app`), features, data format and privacy behaviour are unchanged. The [v2.0.0 release](../../releases/tag/v2.0.0) with the original SAYYXF PINGER APKs is still available.
 
 தமிழ் விளக்கம் கீழே உள்ளது → [Tamil](#தமிழ்)
 
@@ -42,7 +44,7 @@ Bottom navigation switches between **Home**, **Logs** and **Settings**. The tune
 
 Tapping the Home switch calls `ContextCompat.startForegroundService()` with `NetworkGuardianService`. The service:
 
-1. Creates a low-importance notification channel (`Pinger monitoring`) and shows an ongoing notification with a **Stop** action.
+1. Creates a low-importance notification channel (`NetKeeper monitoring`) and shows an ongoing notification with a **Stop** action.
 2. Registers a default `ConnectivityManager.NetworkCallback` to track transport type (Wi-Fi, Mobile data, Ethernet, VPN, Other) and validated state.
 3. Runs a coroutine loop on `Dispatchers.IO`:
    - probes the target list,
@@ -129,26 +131,28 @@ Log lines look like:
 
 ### Notification
 
-- Channel: `Pinger monitoring` (low importance).
-- Ongoing notification titled **SAYYXF PINGER**, subtext **Adaptive network guardian**, with the latest status line (e.g. `CONNECTED · 42 ms · score 100`) and a **Stop** action.
+- Channel: `NetKeeper monitoring` (low importance).
+- Ongoing notification titled **NetKeeper**, subtext **Adaptive network guardian**, with the latest status line (e.g. `CONNECTED · 42 ms · score 100`) and a **Stop** action.
 - The notification icon is the same S monogram as the app icon.
 
 ---
 
 ## Install
 
-1. Download the latest APK from the [**Releases**](../../releases/latest) page.
-2. On your Android device (Android 8.0 / API 26 or newer), allow installation from the source you downloaded from, then open the APK.
-3. Launch **SAYYXF PINGER**, allow notifications on Android 13+ (needed for the ongoing status notification), and flip the switch on the Home screen.
+1. Download the latest APK from the [**Releases**](../../releases/latest) page (`NetKeeper-v2.1.0-premium.apk`).
+2. **Coming from SAYYXF PINGER v2.0.0?** Uninstall the old app first. Both builds use the same package name (`com.netoptimizer.app`) but are signed with different debug keys, so Android will refuse to install over the old one.
+3. On your Android device (Android 8.0 / API 26 or newer), allow installation from the source you downloaded from, then open the APK.
+4. Launch **NetKeeper**, allow notifications on Android 13+ (needed for the ongoing status notification), and flip the switch on the Home screen.
 
 ### Which APK is which?
 
 | Asset | Notes |
 | --- | --- |
-| `SAYYXF-PINGER-v2.0.0-premium.apk` | The original APK as shared by the author. Built as a debug variant (`app_debug`), debug-signed and `android:debuggable="true"`, version `2.0.0-premium` (versionCode 20). |
-| `SAYYXF-PINGER-v2.0.0-premium-rebuilt-debug.apk` | Freshly rebuilt from this repository's source by GitHub Actions (`./gradlew assembleDebug`), debug-signed. |
+| `NetKeeper-v2.1.0-premium.apk` | Latest build (this release, `v2.1.0`): freshly rebuilt from this repository's source by GitHub Actions (`./gradlew assembleDebug`), debug-signed. Version `2.1.0-premium` (versionCode 21), app name **NetKeeper**. |
+| `SAYYXF-PINGER-v2.0.0-premium.apk` | [v2.0.0 release](../../releases/tag/v2.0.0) – the original APK as shared by the author under the old SAYYXF PINGER name. Built as a debug variant (`app_debug`), debug-signed and `android:debuggable="true"`, version `2.0.0-premium` (versionCode 20). |
+| `SAYYXF-PINGER-v2.0.0-premium-rebuilt-debug.apk` | [v2.0.0 release](../../releases/tag/v2.0.0) – rebuild of the old SAYYXF PINGER source, debug-signed. |
 
-Both are debug builds and are installable on any supported device. Debug builds are not intended for Play Store distribution; create your own release keystore and signed release build if you need one.
+All APKs are debug builds and are installable on any supported device. Debug builds are not intended for Play Store distribution; create your own release keystore and signed release build if you need one.
 
 ---
 
@@ -165,8 +169,8 @@ The project uses Gradle 9.3.1 (wrapper included), Android Gradle Plugin 9.1.0, K
 ### Debug APK
 
 ```bash
-git clone https://github.com/sayyxf/SAYYXF-PINGER.git
-cd SAYYXF-PINGER
+git clone https://github.com/sayyxf/NetKeeper.git
+cd NetKeeper
 ./gradlew assembleDebug
 ```
 
@@ -182,9 +186,9 @@ Output: `app/build/outputs/apk/release/app-release-unsigned.apk`. The release bu
 
 ### GitHub Actions
 
-Every push to `main`, pull request and version tag triggers [`.github/workflows/build.yml`](.github/workflows/build.yml), which installs JDK 17, the required Android SDK packages and runs `./gradlew assembleDebug`. The APK is uploaded as the `SAYYXF-PINGER-debug-apk` artifact.
+Every push to `main`, pull request and version tag triggers [`.github/workflows/build.yml`](.github/workflows/build.yml), which installs JDK 17, the required Android SDK packages and runs `./gradlew assembleDebug`. The APK is uploaded as the `NetKeeper-debug-apk` artifact.
 
-> **Note:** The original APK was built with an older toolchain (Compose 1.7.6 / Material3 1.3.1 / Activity 1.10.0 / Lifecycle 2.8.7 / Core 1.15.0). This source tree reproduces the same app behaviour but builds with the newer toolchain listed above, so CI APKs are not byte-for-byte identical to the original APK.
+> **Note:** The original SAYYXF PINGER APK (v2.0.0) was built with an older toolchain (Compose 1.7.6 / Material3 1.3.1 / Activity 1.10.0 / Lifecycle 2.8.7 / Core 1.15.0). This source tree reproduces the same app behaviour under the NetKeeper name but builds with the newer toolchain listed above, so CI APKs are not byte-for-byte identical to the original APK.
 
 ---
 
@@ -212,7 +216,7 @@ There is no `BOOT_COMPLETED` receiver, no location access, no storage access and
 
 - **Not ICMP ping** – timings include TCP/TLS setup and HTTP response time for an HTTPS request.
 - **Not a VPN, proxy or packet accelerator** – it does not route, compress or prioritise your traffic.
-- **OEM battery optimisation** – some manufacturers aggressively stop background services; exclude SAYYXF PINGER from battery optimisation if monitoring stops unexpectedly.
+- **OEM battery optimisation** – some manufacturers aggressively stop background services; exclude NetKeeper from battery optimisation if monitoring stops unexpectedly.
 - **Server behaviour** – some servers block `HEAD`, rate-limit automated probes or sit behind CDNs/captive portals, which can affect results. The `GET` fallback is capped at a few kilobytes, but actual traffic depends on the server and network.
 - **`WAKE_LOCK`** is declared but unused; the service relies on the foreground notification to stay alive while the device is awake.
 - `ACTION_BOOT_SYNC` and `ACTION_FORCE_RECONNECT` service actions exist in the service, but the app has no boot receiver and no UI button for them.
@@ -222,7 +226,7 @@ There is no `BOOT_COMPLETED` receiver, no location access, no storage access and
 ## Project structure
 
 ```text
-SAYYXF-PINGER/
+NetKeeper/
 ├── .github/workflows/build.yml          # CI: builds debug APK on GitHub Actions
 ├── app/
 │   ├── build.gradle.kts
@@ -264,7 +268,7 @@ SAYYXF-PINGER/
 
 ## தமிழ்
 
-**SAYYXF PINGER** — உங்கள் இணைய இணைப்பு உயிர்ப்புடன் இருக்க உதவும், தனியுரிமைக்கு மரியாதை தரும் லேசான Android செயலி. Kotlin மற்றும் Jetpack Compose (Material 3) மூலம் உருவாக்கப்பட்டது.
+**NetKeeper** (முன்பு **SAYYXF PINGER**) — உங்கள் இணைய இணைப்பு உயிர்ப்புடன் இருக்க உதவும், தனியுரிமைக்கு மரியாதை தரும் லேசான Android செயலி. Kotlin மற்றும் Jetpack Compose (Material 3) மூலம் உருவாக்கப்பட்டது. `2.1.0-premium` பதிப்பில் ஆப்ஸின் பெயர் SAYYXF PINGER-லிருந்து NetKeeper என மாற்றப்பட்டது; package name (`com.netoptimizer.app`), அம்சங்கள், தனியுரிமை எதுவும் மாறவில்லை.
 
 ### முக்கிய அம்சங்கள்
 
@@ -287,19 +291,20 @@ SAYYXF-PINGER/
 
 ### நிறுவுதல்
 
-1. [Releases](../../releases/latest) பக்கத்திலிருந்து APK-ஐ பதிவிறக்கவும் (Android 8.0 / API 26 அல்லது அதற்கு மேல் தேவை).
-2. APK-ஐ திறந்து நிறுவவும்; Android 13+ இல் notification அனுமதி வழங்கவும்.
-3. Home திரையில் உள்ள ஸ்விட்சை ஆன் செய்யவும்.
+1. [Releases](../../releases/latest) பக்கத்திலிருந்து `NetKeeper-v2.1.0-premium.apk`-ஐ பதிவிறக்கவும் (Android 8.0 / API 26 அல்லது அதற்கு மேல் தேவை).
+2. பழைய **SAYYXF PINGER** v2.0.0 நிறுவியிருந்தால் முதலில் அதை uninstall செய்யவும் (package name ஒன்றே, ஆனால் debug signature வேறு என்பதால் பழையதின் மேல் நிறுவ முடியாது).
+3. APK-ஐ திறந்து நிறுவவும்; Android 13+ இல் notification அனுமதி வழங்கவும்.
+4. Home திரையில் உள்ள ஸ்விட்சை ஆன் செய்யவும்.
 
 ### முக்கிய குறிப்பு
 
-இது **ICMP ping அல்ல** — HTTPS request-க்கான நேரத்தை அளக்கிறது. இது VPN அல்லது proxy அல்ல; ISP latency-ஐ குறைக்கவோ throttling-ஐ தவிர்க்கவோ முடியாது. சில உற்பத்தியாளர்களின் battery optimisation சேவையை நிறுத்தலாம்; அப்படியானால் SAYYXF PINGER-ஐ battery optimisation-லிருந்து விலக்கவும். Fast.com target-ஐ சேர்த்திருப்பதால் வேகம் (speed test) அளக்கப்படுவதில்லை.
+இது **ICMP ping அல்ல** — HTTPS request-க்கான நேரத்தை அளக்கிறது. இது VPN அல்லது proxy அல்ல; ISP latency-ஐ குறைக்கவோ throttling-ஐ தவிர்க்கவோ முடியாது. சில உற்பத்தியாளர்களின் battery optimisation சேவையை நிறுத்தலாம்; அப்படியானால் NetKeeper-ஐ battery optimisation-லிருந்து விலக்கவும். Fast.com target-ஐ சேர்த்திருப்பதால் வேகம் (speed test) அளக்கப்படுவதில்லை.
 
 ### ஆதாரக் குறியீட்டை build செய்ய
 
 ```bash
-git clone https://github.com/sayyxf/SAYYXF-PINGER.git
-cd SAYYXF-PINGER
+git clone https://github.com/sayyxf/NetKeeper.git
+cd NetKeeper
 ./gradlew assembleDebug
 ```
 
@@ -312,7 +317,8 @@ cd SAYYXF-PINGER
 **Sayyaf** ([@sayyxf](https://github.com/sayyxf))
 
 - Package: `com.netoptimizer.app`
-- Version: `2.0.0-premium` (versionCode 20)
+- App name: **NetKeeper** (formerly SAYYXF PINGER)
+- Version: `2.1.0-premium` (versionCode 21)
 - Min SDK: 26 (Android 8.0) · Target SDK: 35 · Compile SDK: 37
 
 ## License
