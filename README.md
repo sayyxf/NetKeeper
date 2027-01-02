@@ -1,8 +1,14 @@
 # NetKeeper
 
+[![Latest release](https://img.shields.io/github/v/release/sayyxf/NetKeeper)](https://github.com/sayyxf/NetKeeper/releases/latest)
+[![Build & Release](https://github.com/sayyxf/NetKeeper/actions/workflows/build.yml/badge.svg)](https://github.com/sayyxf/NetKeeper/actions/workflows/build.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-cyan.svg)](LICENSE)
+
 **Stay connected. Stay in control.**
 
 A lightweight, privacy-friendly Android network keep-alive and HTTPS reachability monitor, built with Kotlin and Jetpack Compose (Material 3). NetKeeper runs a user-started foreground service that periodically checks whether your connection can actually reach the internet, then shows live latency, packet loss, jitter, response bytes and a 0–100 connection quality score with a latency trend graph.
+
+> **Current version:** `2.3.0-premium` (versionCode 230 on tagged builds) — see [CHANGELOG.md](CHANGELOG.md) for the full list of changes.
 
 > HTTP timing is not ICMP ping. NetKeeper measures HTTPS reachability and application-level response time. It does not tunnel your traffic, does not bypass ISP throttling and does not guarantee lower latency.
 
@@ -14,17 +20,37 @@ A lightweight, privacy-friendly Android network keep-alive and HTTPS reachabilit
 
 ## Highlights
 
-- **One-tap Keep-Alive** – start and stop a foreground monitoring service from the Home screen.
-- **Live network dashboard** – status, latency, rolling loss, jitter, session loss, quality score, active target, request method, response bytes and sample count.
+- **One-tap Keep-Alive** – start and stop monitoring from Home, a notification action, a **Quick Settings tile**, a **home screen widget** or **app shortcuts** (Start / Stop / Logs).
+- **Live network dashboard** – status, latency, rolling loss, jitter, session loss, quality score, active target, request method, response bytes, sample count, monitoring duration, last-probe age and next-probe countdown.
 - **Latency trend sparkline** – a compact Canvas graph of the last up to 30 latency samples on the Home screen.
-- **Friendly network mascot** – the mascot changes colour and expression with connection health (great / steady / tired / needs attention / reconnecting).
-- **Real-time connection logs** – date + time stamped timeline of probes, network changes and recovery events, capped at 300 lines on-device, with **Share** and **Clear**.
-- **Multiple targets & fallback** – Google connectivity check, Cloudflare trace and six regional/global presets, plus any valid custom HTTPS URL with inline validation.
+- **Latency breakdown** – DNS, TCP, TLS and TTFB phases recorded with an OkHttp event listener.
+- **Per-target checks** – individual reachability and latency for every probed target.
+- **Friendly network mascot** – changes colour and expression with connection health (great / steady / tired / needs attention / reconnecting), with a TalkBack description.
+- **Captive portal detection** – redirects to another host or to HTTP are flagged as unreachable (probable Wi-Fi sign-in) instead of counting as a successful probe.
+- **Instability alerts** – optional throttled notification on UNSTABLE / RECOVERING, with separate ON/OFF and sound & vibration toggles.
+- **Real-time connection logs** – timestamped timeline of probes, network changes, portal and recovery events (max 300 lines on-device) with **search**, category **filters**, **Copy**, **Share**, **Export** (SAF) and **Clear**.
+- **Session history** – duration, probes, average latency, loss % and quality score for the last 10 sessions, with **CSV export** and a dedicated History tab.
+- **Multiple targets & fallback** – Google connectivity check, Cloudflare trace and six regional/global presets, plus any number of custom HTTPS URLs (up to 6 targets total including fallback) that can be added, removed and reordered.
 - **Adaptive guardian modes** – Adaptive, Radio warm, Gaming and Power saver scheduling, with per-target jitter history.
-- **Reliability controls** – partial wake lock while monitoring, instant probe when a network becomes available, notification and battery-optimisation shortcuts, **Reconnect now** and **Reset session**.
+- **Reliability controls** – partial wake lock while monitoring, instant probe when a network becomes available, optional **Start on boot** (default OFF), notification and battery-optimisation shortcuts, **Reconnect now** and **Reset session**.
+- **Tamil & English UI** – full Tamil translation, Android 13+ per-app language support and an in-app language selector; optional **AMOLED pure-black** theme.
+- **Backup & update tools** – settings export/import to a plain-text file (auto-backup stays OFF) and **Check for updates** opening the latest GitHub release.
 - **Tiny data footprint** – `HEAD` requests by default, with a capped `GET` fallback (max 4 KB) only when a server rejects `HEAD`.
-- **Private by design** – no accounts, no ads, no analytics, no trackers, no third-party SDKs. All stats and logs stay in local app storage. See [PRIVACY.md](PRIVACY.md).
-- **Modern Android stack** – Kotlin, Jetpack Compose, Material 3, coroutines, `LifecycleService`, adaptive launcher icon, Android 8.0+ (API 26+). Pure logic is covered by JVM unit tests.
+- **Private by design** – no accounts, no ads, no analytics, no trackers. All stats, logs and history stay in local app storage. See [PRIVACY.md](PRIVACY.md).
+- **Modern Android stack** – Kotlin, Jetpack Compose, Material 3, coroutines, `LifecycleService`, OkHttp, adaptive launcher icon, Android 8.0+ (API 26+), targetSdk 36. Pure logic, probing and UI are covered by JVM, MockWebServer, Robolectric and Compose tests.
+
+---
+
+## Screenshots
+
+Illustrative mockups generated by [`scripts/generate_assets.py`](scripts/generate_assets.py) (actual device UI may vary). More assets — social preview banner, Play Store icon (512×512), feature graphic (1024×500) and an animated `home.gif` — live in [`docs/assets/`](docs/assets).
+
+<p align="center">
+  <img src="docs/assets/screenshots/home.png" width="22%" alt="Home screen" />
+  <img src="docs/assets/screenshots/logs.png" width="22%" alt="Logs screen" />
+  <img src="docs/assets/screenshots/history.png" width="22%" alt="History screen" />
+  <img src="docs/assets/screenshots/settings.png" width="22%" alt="Settings screen" />
+</p>
 
 ---
 
@@ -32,11 +58,12 @@ A lightweight, privacy-friendly Android network keep-alive and HTTPS reachabilit
 
 | Screen | What it shows |
 | --- | --- |
-| **Home** | Scrollable dashboard: brand header, mascot + status headline, Keep-Alive switch card, current session card (status, network kind/state, quality score, primary target status, session loss, latency, rolling loss, jitter, latency trend sparkline), Target/Method/Response bytes/Samples cards and a response-bytes note. |
-| **Logs** | Scrollable list of connection logs (`MM-dd HH:mm:ss [TYPE] message`), **Share** (Android share sheet) and **Clear** buttons when logs exist. |
-| **Settings** | Wrapping interval chips, target server presets + validated custom HTTPS URL field, guardian mode chips, multi-target fallback switch, **Reliability** (notification status + shortcuts), **Maintenance** (Reconnect now / Reset session) and the Behavior checklist. |
+| **Home** | Scrollable dashboard: brand header, mascot + status headline, Keep-Alive switch card, current session card (status, network kind/state, quality score, primary target status, session loss, captive portal warning, live timers, latency, rolling loss, jitter, DNS/TCP/TLS/TTFB breakdown, latency trend sparkline), Target/Method/Response bytes/Samples cards, per-target checks, recent sessions and a response-bytes note. |
+| **Logs** | Searchable connection log list (`MM-dd HH:mm:ss [TYPE] message`) with category filter chips (All / Probes / Network / Events), **Share**, **Copy**, **Export** (system file picker) and **Clear**. |
+| **History** | Summaries of the last 10 sessions (started time, duration, probes, average latency, loss %, score) with **Export CSV** and **Clear**. |
+| **Settings** | Wrapping interval chips; target presets + validated custom HTTPS URL field; additional targets list with add/remove/reorder; guardian mode chips; multi-target fallback; **Reliability** (notification status, system settings shortcuts, alert toggle, alert sound & vibration, opt-in start on boot); **Maintenance** (Reconnect now, Reset session, Check for updates); **Backup & data** (export/import settings, clear history); **Appearance & language** (System / English / தமிழ், pure-black theme) and the Behavior checklist. |
 
-Bottom navigation switches between **Home**, **Logs** and **Settings**. The tune icon on the Home screen also opens Settings. The app draws edge-to-edge and is fully scrollable on small screens and large font scales.
+Bottom navigation switches between **Home**, **Logs**, **History** and **Settings**. The tune icon on the Home screen also opens Settings. The app draws edge-to-edge and is fully scrollable on small screens and large font scales. It also provides a Quick Settings tile, a home screen widget and static launcher shortcuts.
 
 ---
 
@@ -46,7 +73,7 @@ Bottom navigation switches between **Home**, **Logs** and **Settings**. The tune
 
 Tapping the Home switch calls `ContextCompat.startForegroundService()` with `NetworkGuardianService`. The service:
 
-1. Creates a low-importance notification channel (`NetKeeper monitoring`) and shows an ongoing notification with a **Stop** action.
+1. Creates a low-importance notification channel (`NetKeeper monitoring`) and silence-capable alert channels (`NetKeeper alerts` / `NetKeeper silent alerts`), and shows an ongoing notification with **Reconnect** and **Stop** actions plus the latest status, network kind and target host.
 2. Acquires a partial wake lock (`NetKeeper:guardian`) so probes keep running while the screen is off, and releases it when monitoring stops or the service is destroyed.
 3. Writes a **heartbeat** timestamp (`last_heartbeat`) when it starts and after every probe.
 4. Registers a default `ConnectivityManager.NetworkCallback` to track transport type (Wi-Fi, Mobile data, Ethernet, VPN, Other) and validated state. When a network becomes available, the probe loop is woken immediately instead of waiting for the next scheduled delay.
@@ -55,8 +82,11 @@ Tapping the Home switch calls `ContextCompat.startForegroundService()` with `Net
    - updates rolling loss (last 20 probes), session loss, per-target jitter (last 30 latency samples for the responding target), quality score, status and the latency trend samples,
    - writes the snapshot to `SharedPreferences` (`pinger_preferences`),
    - prepends a log line naming the method and the responding target,
-   - updates the notification,
+   - sends a throttled instability alert (max once per 2 minutes per episode) when the state becomes `UNSTABLE` or `RECOVERING`, if enabled,
+   - updates the notification, widget and Quick Settings tile,
    - waits for the next delay in ≤ 500 ms slices so a network change can interrupt it.
+
+Stopping, resetting or destroying the session records a `SessionSummary` (start time, duration, probes, average latency, loss %, score) into the last-10 session history. A **Reconnect now** notification action, a **Start** shortcut, the Quick Settings tile, the widget or (optionally, default OFF) `BootReceiver` after reboot can start/restart monitoring as well.
 
 Turning the switch off (or pressing **Stop** in the notification) cancels the loop, clears `monitoring_enabled`, releases the wake lock and stops the foreground service. Destroying the service also clears the flag and releases the lock.
 
@@ -65,11 +95,12 @@ The UI uses a single `SharedPreferences.OnSharedPreferenceChangeListener` to ref
 ### Probe behaviour
 
 - Only **HTTPS** URLs are accepted (the manifest also disables cleartext traffic).
-- Each target is probed in parallel with a **3.5 s** hard timeout.
-- A probe sends `HEAD` first (3 s connect timeout, 3 s read timeout, redirects followed, no cache).
-- If the server replies `405 Method Not Allowed` or `501 Not Implemented`, the probe retries with `GET`, sending `Range: bytes=0-1023` and `Accept-Encoding: identity`, and reads at most **4096 bytes** (also from error streams for 4xx/5xx responses).
-- Any HTTP status in **200–399** counts as reachable. Network errors, timeouts and invalid URLs count as failures.
-- With **Use multi-target fallback** enabled (default), the service probes your selected target plus `connectivitycheck.gstatic.com/generate_204` and `cloudflare.com/cdn-cgi/trace`, de-duplicated. The first reachable result (in target order) is reported; the primary target's own reachability is shown as `REACHABLE` / `UNREACHABLE`. If every target fails, the first result is used. Disable the switch to probe only your selected target.
+- Each target is probed in parallel with OkHttp (`ProbeEngine`) and a **3.5 s** hard timeout.
+- A probe sends `HEAD` first (3 s connect/read/write timeout, redirects followed, no cache).
+- If the server replies `405 Method Not Allowed` or `501 Not Implemented`, the probe retries with `GET`, sending `Range: bytes=0-1023` and `Accept-Encoding: identity`, and reads at most **4096 bytes**.
+- Any HTTP status in **200–399** counts as reachable **only when the final URL stays on the same host (ignoring a leading `www.`) and scheme**. A redirect to another host or to HTTP is treated as a probable **captive portal**: the probe is flagged `captivePortal`, counted as a failure (not reachable), shows a warning on Home and logs a `[PORTAL]` event. Network errors, timeouts and invalid URLs count as failures.
+- An OkHttp `EventListener` records DNS, TCP, TLS and TTFB timings for the latest probe.
+- With **Use multi-target fallback** enabled (default), the service probes your selected target, any additional custom targets, plus `connectivitycheck.gstatic.com/generate_204` and `cloudflare.com/cdn-cgi/trace`, de-duplicated and capped at **6 targets**. The first reachable result (in target order) is reported; the primary target's own reachability is shown as `REACHABLE` / `UNREACHABLE`. If every target fails, the first result is used. Disable the switch to probe only your selected and additional targets.
 
 ### Status values
 
@@ -136,16 +167,21 @@ Log lines look like (the timestamp includes the date, `MM-dd HH:mm:ss`):
 ```
 
 - `NETWORK` events are recorded when the default network becomes available or is lost.
+- `PORTAL` is recorded when a captive portal redirect is detected.
 - `RECOVERY` is recorded when **Reconnect now** is used (`ACTION_FORCE_RECONNECT`).
 - `STATS` is recorded when **Reset session** is used (`ACTION_RESET_STATS`).
 - Each probe line names the method and the target that produced the reported result.
-- Logs are stored newest-first in the app's private `SharedPreferences`, limited to 300 lines. **Clear** removes them immediately; **Share** opens the Android share sheet with the log text (subject `NetKeeper connection logs`).
+- Logs are stored newest-first in the app's private `SharedPreferences`, limited to 300 lines. The Logs screen supports text **search**, category filter chips (All / Probes / Network / Events), **Copy**, **Share** (subject `NetKeeper connection logs`), **Export** via the system file picker (`netkeeper-logs.txt`) and **Clear**.
 
 ### Notification & reliability controls
 
-- Channel: `NetKeeper monitoring` (low importance).
-- Ongoing notification titled **NetKeeper**, subtext **Adaptive network guardian**, with the latest status line (e.g. `CONNECTED · 42 ms · score 100`) and a **Stop** action.
+- Channel: `NetKeeper monitoring` (low importance). Alert channels: `NetKeeper alerts` (default importance, sound + vibration) and `NetKeeper silent alerts` (low importance, no sound/vibration), selected by Settings → Reliability → **Alert sound & vibration**.
+- Ongoing notification titled **NetKeeper**, subtext **Adaptive network guardian**, with the latest status line including network kind and target host (e.g. `CONNECTED · 42 ms · score 100 · Wi-Fi · example.com`), plus **Reconnect** and **Stop** actions.
 - The notification icon is the S monogram (`ic_s_monogram`).
+- **Widget:** `NetKeeperWidgetProvider` shows status, latency/score and a Start/Stop toggle; **Quick Settings tile:** `KeepAliveTileService` toggles monitoring; **app shortcuts:** Start monitoring, Stop monitoring and View logs (`res/xml/shortcuts.xml`).
+- **Instability alerts:** when state becomes `UNSTABLE` or `RECOVERING`, a throttled notification fires once per episode (max once per `ALERT_THROTTLE_MS = 120 s`) if **Instability alerts** is enabled. Tapping opens Logs.
+- **Start on boot** (default OFF): when enabled and monitoring was on, `BootReceiver` restarts the foreground service after `BOOT_COMPLETED` or app update.
+- **Maintenance → Check for updates** opens `https://github.com/sayyxf/NetKeeper/releases/latest` in the browser.
 - Settings → **Reliability** shows whether notifications are enabled for NetKeeper and provides two buttons:
   - **Notification settings** → opens the system notification settings for the app (`ACTION_APP_NOTIFICATION_SETTINGS`).
   - **Battery optimisation** → opens the system battery-optimisation list (`ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS`, falling back to general Settings).
@@ -162,8 +198,8 @@ Log lines look like (the timestamp includes the date, `MM-dd HH:mm:ss`):
 
 ## Install
 
-1. Download the latest APK from the [**Releases**](../../releases/latest) page (`NetKeeper-v2.2.0-premium.apk`).
-2. **Coming from any earlier NetKeeper / SAYYXF PINGER build?** Uninstall the old app first. All debug APKs use the same package name (`com.netoptimizer.app`) but each CI build is signed with a different debug key, so Android will refuse to install over the old one.
+1. Download the latest APK from the [**Releases**](../../releases/latest) page (`NetKeeper-v2.3.0-premium.apk`).
+2. **Coming from any earlier NetKeeper / SAYYXF PINGER build?** Uninstall the old app once. Older releases were debug-signed with a different key per CI run, so Android cannot update them in place. Starting with v2.3.0, releases are signed with the stable NetKeeper release key and future versions will update in place.
 3. On your Android device (Android 8.0 / API 26 or newer), allow installation from the source you downloaded from, then open the APK.
 4. Launch **NetKeeper**, allow notifications on Android 13+ (needed for the ongoing status notification), and flip the switch on the Home screen.
 
@@ -171,12 +207,14 @@ Log lines look like (the timestamp includes the date, `MM-dd HH:mm:ss`):
 
 | Asset | Notes |
 | --- | --- |
-| `NetKeeper-v2.2.0-premium.apk` | Latest build (`v2.2.0`): rebuilt from this repository's source by GitHub Actions (`./gradlew testDebugUnitTest assembleDebug`), debug-signed. Version `2.2.0-premium` (versionCode 22), app name **NetKeeper**. |
+| `NetKeeper-v2.3.0-premium.apk` | Latest build (`v2.3.0`): R8-minified release build from GitHub Actions, **release-signed** with the NetKeeper release keystore. Version `2.3.0-premium`, versionCode `230`, app name **NetKeeper**. |
+| `NetKeeper-v2.3.0.aab` | Android App Bundle for Play Store upload (same version, signed with the release upload key). |
+| `NetKeeper-v2.2.0-premium.apk` | [v2.2.0 release](../../releases/tag/v2.2.0) – debug-signed. Version `2.2.0-premium` (versionCode 22). |
 | `NetKeeper-v2.1.0-premium.apk` | [v2.1.0 release](../../releases/tag/v2.1.0) – first release under the NetKeeper name. Version `2.1.0-premium` (versionCode 21), debug-signed. |
 | `SAYYXF-PINGER-v2.0.0-premium.apk` | [v2.0.0 release](../../releases/tag/v2.0.0) – the original APK as shared by the author under the old SAYYXF PINGER name. Built as a debug variant (`app_debug`), debug-signed and `android:debuggable="true"`, version `2.0.0-premium` (versionCode 20). |
 | `SAYYXF-PINGER-v2.0.0-premium-rebuilt-debug.apk` | [v2.0.0 release](../../releases/tag/v2.0.0) – rebuild of the old SAYYXF PINGER source, debug-signed. |
 
-All prebuilt APKs are debug builds and are installable on any supported device. Debug builds are not intended for Play Store distribution; create your own release keystore and signed release build (see below) for that.
+**Release signing certificate (v2.3.0+):** SHA-256 `8A:F2:C6:EA:AF:2E:44:9C:6C:D8:2D:4B:39:DC:54:02:8C:36:8A:14:34:49:C2:13:1A:BB:50:3A:AA:E1:52:89`. Verify an APK with `apksigner verify --print-certs NetKeeper-v2.3.0-premium.apk`; the keystore itself is stored only in GitHub Actions secrets and never committed.
 
 ---
 
@@ -195,48 +233,59 @@ The project uses Gradle 9.3.1 (wrapper included), Android Gradle Plugin 9.1.0, K
 ```bash
 git clone https://github.com/sayyxf/NetKeeper.git
 cd NetKeeper
-./gradlew testDebugUnitTest assembleDebug
+./gradlew testDebugUnitTest lintDebug assembleDebug
 ```
 
 Output: `app/build/outputs/apk/debug/app-debug.apk`
 
-JVM unit tests cover `PingerMath` (quality score, probe delays, jitter, rolling/session loss) and HTTPS URL validation; no device or emulator is required.
+Tests cover `PingerMath` (quality score, probe delays, jitter, rolling/session loss), URL validation, settings backup format/validation, log parser/filter, session history CSV, formatting helpers, OkHttp probe behavior with MockWebServer + TLS (HEAD/GET fallback, timings, errors, captive portal), Robolectric localization/snapshot parsing, and a Compose UI test for the History screen; no device or emulator is required. CI also runs `lintDebug`.
 
-### Release APK with your own keystore
+### Release APK/AAB with signing
 
-The release build type is not minified and is unsigned by default. Signing with your own keystore lets future builds install as updates over the previous one (same signing key).
+Release builds are **R8-minified with resource shrinking** and use `targetSdk = 36`. Signing is configured in `app/build.gradle.kts` from environment variables and falls back to debug signing when they are absent:
 
-1. Create a keystore once and keep it safe (never commit it):
+```bash
+export NETKEEPER_KEYSTORE_FILE="$PWD/netkeeper-release.jks"
+export NETKEEPER_KEYSTORE_PASSWORD='…'
+export NETKEEPER_KEY_ALIAS=netkeeper
+export NETKEEPER_KEY_PASSWORD='…'
+./gradlew assembleRelease bundleRelease
+```
+
+Outputs: `app/build/outputs/apk/release/app-release.apk` and `app/build/outputs/bundle/release/app-release.aab`.
+
+1. Create a release keystore **once** and keep it safe (never commit it; losing it breaks in-place updates for installed users):
 
    ```bash
    keytool -genkeypair -v -keystore netkeeper-release.jks -alias netkeeper \
-     -keyalg RSA -keysize 2048 -validity 10000
+     -keyalg RSA -keysize 4096 -validity 10000
    ```
 
-2. Build the unsigned release APK and align/sign it:
-
-   ```bash
-   ./gradlew assembleRelease
-   "$ANDROID_HOME/build-tools/36.0.0/zipalign" -p -f 4 \
-     app/build/outputs/apk/release/app-release-unsigned.apk NetKeeper-aligned.apk
-   "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign \
-     --ks netkeeper-release.jks --ks-key-alias netkeeper \
-     --out NetKeeper-release.apk NetKeeper-aligned.apk
-   ```
+2. In GitHub, add the repository secrets `NETKEEPER_KEYSTORE_BASE64` (base64 of the `.jks`), `NETKEEPER_KEYSTORE_PASSWORD`, `NETKEEPER_KEY_ALIAS` and `NETKEEPER_KEY_PASSWORD` (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 
 3. Verify the signature:
 
    ```bash
-   "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs NetKeeper-release.apk
+   "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs \
+     app/build/outputs/apk/release/app-release.apk
    ```
 
-   Alternatively, configure a Gradle `signingConfig` in `app/build.gradle.kts` that reads the keystore path, passwords and alias from environment variables or GitHub Secrets so CI can build a signed release APK automatically.
+### Versioning
+
+The build derives `versionName` and `versionCode` from a git tag `vX.Y.Z` on a clean checkout (`X.Y.Z-premium`, versionCode `X*100 + Y*10 + Z`), falling back to the in-development version (`2.3.0-premium`, 230) on dirty working trees and `main` branch commits. `./gradlew :app:printVersion` prints the resolved values.
 
 ### GitHub Actions
 
-Every push to `main`, pull request and version tag triggers [`.github/workflows/build.yml`](.github/workflows/build.yml), which installs JDK 17, the required Android SDK packages and runs `./gradlew --no-daemon --console=plain testDebugUnitTest assembleDebug`. The APK is uploaded as the `NetKeeper-debug-apk` artifact.
+Every push to `main`, pull request and version tag triggers [`.github/workflows/build.yml`](.github/workflows/build.yml), which:
 
-When a version tag (`v*`) is pushed and no GitHub Release exists for that tag yet, the workflow automatically creates one with `--generate-notes` and attaches the built APK as `NetKeeper-<tag>-debug.apk`. If a release for the tag already exists (for example one prepared manually), the step skips without failing.
+- sets up JDK 17, the Android SDK packages and Gradle dependency caching (`gradle/actions/setup-gradle`);
+- decodes the release keystore from secrets when configured;
+- for version tags, verifies that the tag-derived version matches `CHANGELOG.md`;
+- runs `ktlintCheck testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease`;
+- uploads `NetKeeper-debug-apk`, `NetKeeper-release-artifacts` (APK + AAB) and the lint report;
+- for version tags, creates the GitHub release with `NetKeeper-<tag>-premium.apk` and `NetKeeper-<tag>.aab` using `docs/release-notes-<tag>.md` when present (or generated notes otherwise). Existing releases are left untouched.
+
+The repository also ships [Dependabot](.github/dependabot.yml) and [Renovate](renovate.json) configs and a Gradle version catalog (`gradle/libs.versions.toml`).
 
 > **Note:** The original SAYYXF PINGER APK (v2.0.0) was built with an older toolchain (Compose 1.7.6 / Material3 1.3.1 / Activity 1.10.0 / Lifecycle 2.8.7 / Core 1.15.0). This source tree reproduces the same app behaviour under the NetKeeper name with many improvements, built with the newer toolchain listed above, so CI APKs are not byte-for-byte identical to the original APK.
 
@@ -252,8 +301,9 @@ When a version tag (`v*`) is pushed and no GitHub Release exists for that tag ye
 | `FOREGROUND_SERVICE` | Run the monitor as a foreground service. |
 | `FOREGROUND_SERVICE_SPECIAL_USE` | Required on Android 14+ for the declared `specialUse` foreground service subtype (`User-started HTTPS reachability monitoring`). |
 | `WAKE_LOCK` | Holds a partial wake lock (`NetKeeper:guardian`) only while monitoring is switched on, so probes continue with the screen off. Released when monitoring stops or the service is destroyed. |
+| `RECEIVE_BOOT_COMPLETED` | Optional: restarts monitoring after reboot only when the user enabled “Start monitoring after reboot” (default OFF) and monitoring was on. |
 
-There is no `BOOT_COMPLETED` receiver, no location access, no storage access and no accessibility service. The monitoring service only starts when you switch it on.
+There is no location access, no storage access (file exports use the Storage Access Framework) and no accessibility service. The monitoring service only starts when you switch it on (or when the opt-in boot receiver restarts it after a reboot).
 
 ## Privacy
 
@@ -261,8 +311,9 @@ See **[PRIVACY.md](PRIVACY.md)** for the full policy. In short:
 
 - No accounts, sign-in, ads, analytics, crash reporters or tracking libraries.
 - Probe requests go only to the HTTPS targets you select (plus the built-in Google/Cloudflare fallback targets when multi-target fallback is on). As with any HTTPS request, those servers can see your IP address.
-- Latency, loss, jitter, score, response-byte counters, latency samples and logs are stored only in the app's private `SharedPreferences` (`pinger_preferences`). Android auto-backup is disabled (`allowBackup="false"`).
-- Clearing app data, using **Clear** on Logs or **Reset session** in Settings removes the stored data.
+- Latency, loss, jitter, score, response-byte counters, latency samples, phase timings, per-target results, logs and session history are stored only in the app's private `SharedPreferences` (`pinger_preferences`). Android auto-backup is disabled (`allowBackup="false"`).
+- Clearing app data, using **Clear** on Logs/History, **Clear history** in Settings or **Reset session** removes the stored data. Logs/Settings/CSV exports are written only when you tap Export and pick a destination with the system file picker.
+- **Check for updates** opens the GitHub releases page in your browser; the app itself sends no update-check request.
 
 ## Limitations
 
@@ -272,9 +323,10 @@ See **[PRIVACY.md](PRIVACY.md)** for the full policy. In short:
 - **Server behaviour** – some servers block `HEAD`, rate-limit automated probes or sit behind CDNs/captive portals, which can affect results. The `GET` fallback is capped at a few kilobytes, but actual traffic depends on the server and network.
 - **Response bytes are partial** – the counter includes only bytes read from `GET` fallback responses; `HEAD` response headers, TLS and connection overhead are not counted.
 - **Wake lock scope** – the partial wake lock keeps the CPU awake for probe scheduling, but the OS and OEM battery manager can still stop the service; the heartbeat indicator will then show monitoring as OFF within ~75 s.
-- **Debug-signed prebuilt APKs** – installable and fine for personal use, but every CI build has a different debug signature, so uninstall older builds before installing a new one. Sign releases with your own keystore (see above) for update-in-place installs and store distribution.
-- **UI language** – all on-screen text is currently English (hard-coded in Compose); full Tamil/localized UI strings are planned future work.
-- **No screenshots yet** – the README describes screens in text; screenshots/GIFs are planned future work.
+- **Older debug-signed APKs** – releases before v2.3.0 were debug-signed with a new key per CI run, so uninstall any older build once before installing v2.3.0. Releases from v2.3.0 onward share the stable release key and update in place.
+- **Tamil translations** – all UI strings are localized in `values-ta`, contributed on a best-effort basis; technical terms (DNS, TCP, TLS, HTTP, TTFB, Wi-Fi, etc.) remain in English.
+- **Captive portal heuristic** – a redirect to another host or HTTP is treated as a portal; unusual servers that intentionally redirect probes to a different host will be marked unreachable. Choose a direct HTTPS endpoint for those servers.
+- **Screenshots** – illustrative assets live in `docs/assets/`; capture real device screenshots with `./gradlew connectedDebugAndroidTest` or manually before Play Store submission.
 
 ---
 
@@ -282,34 +334,59 @@ See **[PRIVACY.md](PRIVACY.md)** for the full policy. In short:
 
 ```text
 NetKeeper/
-├── .github/workflows/build.yml          # CI: tests + debug APK, auto-release on v* tags
+├── .github/
+│   ├── workflows/build.yml              # CI: tests, lint, debug+release APK/AAB, tag release
+│   ├── dependabot.yml
+│   ├── ISSUE_TEMPLATE/
+│   └── PULL_REQUEST_TEMPLATE.md
 ├── app/
-│   ├── build.gradle.kts
+│   ├── build.gradle.kts                 # version catalog, signing config, R8, targetSdk 36
 │   ├── proguard-rules.pro
 │   └── src/
 │       ├── main/
-│       │   ├── AndroidManifest.xml
+│       │   ├── AndroidManifest.xml      # localeConfig, tile, widget, boot receiver, shortcuts
 │       │   ├── java/com/netoptimizer/app/
-│       │   │   ├── MainActivity.kt      # Activity + all Compose UI + URL validation
+│       │   │   ├── MainActivity.kt      # Activity, navigation, intents, preferences listener
+│       │   │   ├── LocaleHelper.kt      # In-app language override (system/en/ta)
+│       │   │   ├── data/                # HomeSnapshot, LogEntry/LogParser, SessionHistory,
+│       │   │   │                        # TargetResult, SettingsBackup
 │       │   │   ├── service/
-│       │   │   │   ├── NetworkGuardianService.kt  # Foreground service, probing, state
-│       │   │   │   └── PingerMath.kt              # Pure scoring/scheduling/jitter logic
-│       │   │   └── ui/theme/Theme.kt    # Dark Material 3 colour scheme
+│       │   │   │   ├── NetworkGuardianService.kt  # Foreground service, alerts, state
+│       │   │   │   ├── ProbeEngine.kt             # OkHttp probe + DNS/TCP/TLS/TTFB listener
+│       │   │   │   ├── PingerMath.kt              # Pure scoring/scheduling/targets/portal logic
+│       │   │   │   ├── KeepAliveTileService.kt    # Quick Settings tile
+│       │   │   │   └── BootReceiver.kt            # Opt-in start on boot
+│       │   │   ├── ui/                  # Components, HomePage, LogsPage, HistoryPage,
+│       │   │   │   │                    # SettingsPage, theme/Theme.kt (dark + AMOLED)
+│       │   │   ├── util/                # UrlValidation, Format helpers
+│       │   │   └── widget/NetKeeperWidgetProvider.kt
 │       │   └── res/
-│       │       ├── drawable/ic_s_monogram.xml
-│       │       ├── drawable/ic_launcher_foreground.xml
+│       │       ├── drawable/            # ic_s_monogram, launcher foreground, widget shapes
+│       │       ├── layout/widget_netkeeper.xml
 │       │       ├── mipmap-anydpi-v26/{ic_launcher,ic_launcher_round}.xml
-│       │       └── values/{colors,strings,themes}.xml
+│       │       ├── values/{colors,strings,themes}.xml
+│       │       ├── values-ta/strings.xml
+│       │       └── xml/{locales_config,shortcuts,netkeeper_widget_info}.xml
 │       └── test/java/com/netoptimizer/app/
 │           ├── UrlValidationTest.kt
-│           └── service/PingerMathTest.kt
+│           ├── RobolectricAndroidTest.kt
+│           ├── data/CoreLogicTest.kt
+│           ├── service/{PingerMathTest,PingerMathExtraTest,ProbeEngineTest}.kt
+│           ├── ui/HistoryPageComposeTest.kt
+│           └── util/FormatTest.kt
+├── docs/                                # PLAY_STORE.md, FDROID.md, release notes, assets
+├── fastlane/metadata/android/en-US/     # Store listings & changelogs (F-Droid/IzzyOnDroid/Play)
+├── gradle/libs.versions.toml            # Version catalog
 ├── build.gradle.kts
 ├── settings.gradle.kts
 ├── gradle.properties
 ├── gradlew / gradlew.bat / gradle/wrapper/
-├── LICENSE
+├── CHANGELOG.md
+├── CONTRIBUTING.md
 ├── PRIVACY.md
-└── README.md
+├── README.md
+├── renovate.json
+└── LICENSE
 ```
 
 ### SharedPreferences keys (`pinger_preferences`)
@@ -328,32 +405,44 @@ NetKeeper/
 | `data_used_bytes` | Long | Response bytes read from `GET` fallback responses (shown as **Response bytes**). |
 | `latency_samples` | String | Comma-separated last up to 30 latencies (ms) for the Home sparkline. |
 | `connection_logs` | String | Newline-separated log lines (max 300). |
+| `alert_enabled`, `alert_sound` | Boolean | Instability alerts ON/OFF and sound & vibration toggle (default true). |
+| `start_on_boot` | Boolean | Opt-in restart after reboot (default false). |
+| `app_language` | String | `system`, `en` or `ta`. |
+| `pure_black` | Boolean | AMOLED pure-black theme. |
+| `custom_targets` | String | Newline-separated additional HTTPS target URLs (up to 6 total targets). |
+| `captive_portal` | Boolean | Whether the latest probe flagged a probable captive portal. |
+| `target_results`, `dns_ms`, `tcp_ms`, `tls_ms`, `ttfb_ms` | String / Int | Latest per-target results and phase timings (`-1` when unavailable). |
+| `session_started_at`, `last_probe_at`, `next_probe_at` | Long | Epoch millis for live session timers on Home. |
+| `session_history` | String | Newline-separated `startedAt|duration|total|success|loss|avgLatency|score` rows (max 10). |
 
 ---
 
 ## தமிழ்
 
-**NetKeeper** (முன்பு **SAYYXF PINGER**) — உங்கள் இணைய இணைப்பு உயிர்ப்புடன் இருக்க உதவும், தனியுரிமைக்கு மரியாதை தரும் லேசான Android செயலி. Kotlin மற்றும் Jetpack Compose (Material 3) மூலம் உருவாக்கப்பட்டது. `2.1.0-premium` பதிப்பில் ஆப்ஸின் பெயர் SAYYXF PINGER-லிருந்து NetKeeper என மாற்றப்பட்டது; தற்போதைய பதிப்பு **`2.2.0-premium`** (versionCode 22).
+**NetKeeper** (முன்பு **SAYYXF PINGER**) — உங்கள் இணைய இணைப்பு உயிர்ப்புடன் இருக்க உதவும், தனியுரிமைக்கு மரியாதை தரும் லேசான Android செயலி. Kotlin மற்றும் Jetpack Compose (Material 3) மூலம் உருவாக்கப்பட்டது. `2.1.0-premium` பதிப்பில் ஆப்ஸின் பெயர் SAYYXF PINGER-லிருந்து NetKeeper என மாற்றப்பட்டது; தற்போதைய பதிப்பு **`2.3.0-premium`** (tagged build versionCode 230).
 
 ### முக்கிய அம்சங்கள்
 
-- **ஒரே ஒரு ஸ்விட்ச்** — Home திரையில் Keep-Alive ஸ்விட்சை ஆன் செய்தால் foreground சேவை தொடங்கி, HTTPS மூலம் இணைப்பை தொடர்ந்து சோதிக்கும்.
-- **நேரடி அளவீடுகள்** — Latency, rolling loss, jitter, session loss, target, HTTP method, response bytes, samples மற்றும் 0–100 Quality Score.
-- **Latency Trend Graph** — கடைசி 30 அளவீடுகளின் latency மாற்றத்தை Home திரையில் சிறிய graph ஆகக் காட்டும்.
-- **Network Mascot** — இணைப்பு நிலைக்கு ஏற்ப முகம்/நிறம் மாறும் அனிமேஷன் கேரக்டர்.
-- **Logs** — தேதி + நேர முத்திரையுடன் (`MM-dd HH:mm:ss`) சோதனை முடிவுகள், network மாற்றங்கள் மற்றும் recovery நிகழ்வுகள்; **Share** மூலம் logs-ஐ நண்பர்களுக்கு/வேறு app-க்கு அனுப்பலாம், **Clear** மூலம் அழிக்கலாம். அதிகபட்சம் 300 வரிகள் மட்டுமே சாதனத்தில் சேமிக்கப்படும்.
-- **Targets** — Google, Cloudflare, Dialog, SLT-MOBITEL, Hutch, Fast.com, Microsoft, Apple ஆகிய presets மற்றும் சரிபார்க்கப்பட்ட உங்கள் சொந்த HTTPS URL (தவறான URL-க்கு error message, சரியான URL save ஆனால் "Target saved" toast).
-- **Guardian modes** — Adaptive, Radio warm, Gaming, Power saver.
-- **Multi-target fallback** — தேர்ந்தெடுத்த target தோல்வியடைந்தாலும் Google/Cloudflare மூலம் இணைப்பு உள்ளதா என்பதைக் கண்டறியும். Jitter-ம் target-வாரியாக தனித்தனியாக கணக்கிடப்படும்.
-- **Reliability** — Screen off ஆனாலும் probes தொடர partial wake lock; network (Wi-Fi ↔ Mobile data) மாறினால் உடனே probe; notification settings மற்றும் battery optimisation settings-க்கு நேரடி shortcuts; "Reconnect now" மற்றும் "Reset session" பட்டன்கள்.
+- **ஒரே ஒரு ஸ்விட்ச்** — Home திரையில் Keep-Alive ஸ்விட்சை ஆன் செய்தால் foreground சேவை தொடங்கி, HTTPS மூலம் இணைப்பை தொடர்ந்து சோதிக்கும். Quick Settings tile, home screen widget, app shortcuts (Start / Stop / Logs), notification-ல் **Reconnect** பட்டன் ஆகியவற்றிலும் இருந்து கட்டுப்படுத்தலாம்.
+- **நேரடி அளவீடுகள்** — Latency, rolling loss, jitter, session loss, target, HTTP method, response bytes, samples, 0–100 Quality Score, கண்காணிப்பு நேரம், அடுத்த சோதனை countdown, target-வாரியான முடிவுகள் மற்றும் DNS / TCP / TLS / TTFB breakdown.
+- **Latency Trend Graph** — கடைசி 30 அளவீடுகளின் latency மாற்றத்தை Home திரையில் சிறிய graph ஆகக் காட்டும் (TalkBack description உடன்).
+- **Network Mascot** — இணைப்பு நிலைக்கு ஏற்ப முகம்/நிறம் மாறும் அனிமேஷன் கேரக்டர்; TalkBack விளக்கம் உண்டு.
+- **Captive portal கண்டறிதல்** — வேறு host-க்கோ HTTP-க்கோ redirect ஆனால் captive portal எனக் குறிக்கப்பட்டு, வெற்றியாகக் கணக்கிடப்படாமல் `[PORTAL]` log உடன் எச்சரிக்கை காட்டப்படும்.
+- **நிலையற்ற தன்மை எச்சரிக்கைகள்** — `UNSTABLE` / `RECOVERING` ஆனால் notification (2 நிமிடத்திற்கு ஒருமுறை மட்டும்); ON/OFF மற்றும் ஒலி/அதிர்வு தனி toggle.
+- **Logs** — தேதி + நேர முத்திரையுடன் (`MM-dd HH:mm:ss`) பதிவுகள்; தேடல், வகை வடிகட்டிகள் (அனைத்தும் / சோதனைகள் / நெட்வொர்க் / நிகழ்வுகள்), **Copy**, **Share**, **Export** (கோப்பாக) மற்றும் **Clear**. அதிகபட்சம் 300 வரிகள்.
+- **Session History** — கடைசி 10 அமர்வுகளின் காலம், சோதனைகள், சராசரி latency, இழப்பு %, மதிப்பெண்; தனி History திரை மற்றும் **CSV ஏற்றுமதி**.
+- **Targets** — Google, Cloudflare, Dialog, SLT-MOBITEL, Hutch, Fast.com, Microsoft, Apple ஆகிய presets; சரிபார்க்கப்பட்ட சொந்த HTTPS URL மற்றும் கூடுதல் target-களை சேர்/நீக்கு/வரிசைமாற்று (fallback உட்பட அதிகபட்சம் 6).
+- **Guardian modes** — Adaptive, Radio warm, Gaming, Power saver; multi-target fallback; target-வாரியான jitter.
+- **Reliability** — Screen off ஆனாலும் probes தொடர partial wake lock; network மாறினால் உடனே probe; notification/battery settings shortcuts; **Reconnect now**, **Reset session**, **Check for updates**; விருப்பமான **Start on boot** (இயல்பாக OFF).
+- **Backup & language** — அமைப்புகளை கோப்பாக ஏற்றுமதி/இறக்குமதி (auto-backup OFF); **தமிழ் / English / System** மொழி தேர்வு (உடனே மாறும், Android 13+ per-app language); விருப்பமான **AMOLED முழு கருப்பு theme**.
 - **Heartbeat கண்காணிப்பு** — சேவை திடீரென நின்றால் 75 விநாடிகளுக்குள் UI அதை OFF ஆகக் காட்டும்.
 - **Adaptive launcher icon** — நவீன launchers-க்கு adaptive + themed (monochrome) icon.
-- **முழுமையான தனியுரிமை** — விளம்பரம் இல்லை, analytics இல்லை, கணக்கு இல்லை, வேறு எந்த இணைப்பும் இல்லை. விவரங்கள்: [PRIVACY.md](PRIVACY.md).
+- **முழுமையான தனியுரிமை** — விளம்பரம் இல்லை, analytics இல்லை, கணக்கு இல்லை; எல்லா தரவும் சாதனத்திலேயே. விவரங்கள்: [PRIVACY.md](PRIVACY.md).
 
 ### எப்படி வேலை செய்கிறது?
 
-- சேவை தொடங்கும் போது ஒரு ongoing notification காட்டும் (அதில் **Stop** பட்டன் உண்டு). சேவை தொடங்கும்போதும் ஒவ்வொரு சோதனைக்குப் பிறகும் `last_heartbeat` நேரம் பதிவாகும்.
-- ஒவ்வொரு சோதனையும் முதலில் `HEAD` request அனுப்பும்; சர்வர் `405` அல்லது `501` திருப்பினால் மட்டும் `GET` (அதிகபட்சம் 4 KB) முயற்சிக்கும். 200–399 HTTP நிலைகள் வெற்றி.
+- சேவை தொடங்கும் போது ongoing notification காட்டும் (அதில் **Reconnect** மற்றும் **Stop** பட்டன்கள், network வகை மற்றும் target host உடன்). சேவை தொடங்கும்போதும் ஒவ்வொரு சோதனைக்குப் பிறகும் `last_heartbeat` நேரம் பதிவாகும்.
+- ஒவ்வொரு சோதனையும் OkHttp மூலம் முதலில் `HEAD` request அனுப்பும்; சர்வர் `405` அல்லது `501` திருப்பினால் மட்டும் `GET` (அதிகபட்சம் 4 KB) முயற்சிக்கும். 200–399 HTTP நிலைகள் **அதே host/scheme-ல்** முடிந்தால் மட்டுமே வெற்றி; வேறு host/HTTP-க்கு redirect ஆனால் captive portal என flag ஆகி தோல்வி.
 - சோதனை தோல்வியடைந்தால் அல்லது score 55-க்கும் குறைவாக இருந்தால் அடுத்த சோதனை 5 விநாடிகளில்; Adaptive mode-ல் score 90-க்கு மேல் இருந்தால் 30 விநாடிகள் இடைவெளி.
 - **Status:** `READY` (இன்னும் சோதனை இல்லை), `CONNECTED` (score ≥ 60), `DEGRADED` (score < 60), `UNSTABLE` (கடைசி சோதனை தோல்வி), `RECOVERING` (தொடர்ச்சியாக 2+ தோல்விகள் — விரைவு சோதனைகள் நடக்கும்).
 - **Quality Score:** Latency (அதிகபட்சம் 40) + Jitter (அதிகபட்சம் 30) + Loss (அதிகபட்சம் 30); தோல்வியடைந்த சோதனைக்கு 0.
@@ -361,24 +450,24 @@ NetKeeper/
 
 ### நிறுவுதல்
 
-1. [Releases](../../releases/latest) பக்கத்திலிருந்து `NetKeeper-v2.2.0-premium.apk`-ஐ பதிவிறக்கவும் (Android 8.0 / API 26 அல்லது அதற்கு மேல் தேவை).
-2. பழைய **NetKeeper** அல்லது **SAYYXF PINGER** பதிப்பு ஏதேனும் நிறுவியிருந்தால் முதலில் அதை uninstall செய்யவும் (package name ஒன்றே, ஆனால் ஒவ்வொரு CI debug build-க்கும் signature வேறு என்பதால் பழையதின் மேல் நிறுவ முடியாது).
+1. [Releases](../../releases/latest) பக்கத்திலிருந்து `NetKeeper-v2.3.0-premium.apk`-ஐ பதிவிறக்கவும் (Android 8.0 / API 26 அல்லது அதற்கு மேல் தேவை).
+2. பழைய **NetKeeper** அல்லது **SAYYXF PINGER** பதிப்பு (v2.3.0-க்கு முந்தைய, debug-signed) நிறுவியிருந்தால் முதலில் அதை ஒருமுறை uninstall செய்யவும். v2.3.0 முதல் releases நிலையான release key-ஆல் கையொப்பமிடப்படுவதால் அடுத்த பதிப்புகள் நேரடியாக update ஆகும்.
 3. APK-ஐ திறந்து நிறுவவும்; Android 13+ இல் notification அனுமதி வழங்கவும்.
 4. Home திரையில் உள்ள ஸ்விட்சை ஆன் செய்யவும். சேவை நின்றால் Settings → Reliability → Battery optimisation-ல் NetKeeper-ஐ விலக்கவும்.
 
 ### முக்கிய குறிப்பு
 
-இது **ICMP ping அல்ல** — HTTPS request-க்கான நேரத்தை அளக்கிறது. இது VPN அல்லது proxy அல்ல; ISP latency-ஐ குறைக்கவோ throttling-ஐ தவிர்க்கவோ முடியாது. சில உற்பத்தியாளர்களின் battery optimisation சேவையை நிறுத்தலாம்; அப்படியானால் Settings → Reliability பகுதியைப் பயன்படுத்தவும். Fast.com target-ஐ சேர்த்திருப்பதால் வேகம் (speed test) அளக்கப்படுவதில்லை. தற்போது UI மொழி English மட்டுமே; தமிழ் UI மொழிபெயர்ப்பு எதிர்கால வேலை.
+இது **ICMP ping அல்ல** — HTTPS request-க்கான நேரத்தை அளக்கிறது. இது VPN அல்லது proxy அல்ல; ISP latency-ஐ குறைக்கவோ throttling-ஐ தவிர்க்கவோ முடியாது. சில உற்பத்தியாளர்களின் battery optimisation சேவையை நிறுத்தலாம்; அப்படியானால் Settings → Reliability பகுதியைப் பயன்படுத்தவும். Fast.com target-ஐ சேர்த்திருப்பதால் வேகம் (speed test) அளக்கப்படுவதில்லை.
 
 ### ஆதாரக் குறியீட்டை build செய்ய
 
 ```bash
 git clone https://github.com/sayyxf/NetKeeper.git
 cd NetKeeper
-./gradlew testDebugUnitTest assembleDebug
+./gradlew testDebugUnitTest lintDebug assembleDebug
 ```
 
-வெளியீடு: `app/build/outputs/apk/debug/app-debug.apk`. தேவைகள்: JDK 17, Android SDK platform 37.0 + build-tools 36.0.0. சொந்த keystore மூலம் signed release APK உருவாக்குவது, unit tests, CI auto-release பற்றிய விரிவான விவரங்களுக்கு மேலே உள்ள English பகுதியைப் பார்க்கவும்.
+வெளியீடு: `app/build/outputs/apk/debug/app-debug.apk`. தேவைகள்: JDK 17, Android SDK platform 37.0 + build-tools 36.0.0. Signed release APK/AAB, release keystore, tests, CI மற்றும் Play Store/F-Droid தகவல்களுக்கு மேலே உள்ள English பகுதியையும் [CONTRIBUTING.md](CONTRIBUTING.md), [docs/PLAY_STORE.md](docs/PLAY_STORE.md), [docs/FDROID.md](docs/FDROID.md) ஆகியவற்றையும் பார்க்கவும்.
 
 ---
 
@@ -388,8 +477,8 @@ cd NetKeeper
 
 - Package: `com.netoptimizer.app`
 - App name: **NetKeeper** (formerly SAYYXF PINGER)
-- Version: `2.2.0-premium` (versionCode 22)
-- Min SDK: 26 (Android 8.0) · Target SDK: 35 · Compile SDK: 37
+- Version: `2.3.0-premium` (versionCode 230 on tagged builds)
+- Min SDK: 26 (Android 8.0) · Target SDK: 36 · Compile SDK: 37
 
 ## License
 

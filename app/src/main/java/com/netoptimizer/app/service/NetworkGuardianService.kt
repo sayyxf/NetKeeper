@@ -15,7 +15,14 @@ import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
+import com.netoptimizer.app.MainActivity
 import com.netoptimizer.app.R
+import com.netoptimizer.app.data.SessionHistory
+import com.netoptimizer.app.data.SessionSummary
+import com.netoptimizer.app.data.TargetResult
+import com.netoptimizer.app.data.TargetResults
+import com.netoptimizer.app.util.normaliseHttpsUrl
+import com.netoptimizer.app.widget.NetKeeperWidgetProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -24,28 +31,30 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
-import java.io.InputStream
-import java.net.HttpURLConnection
-import java.net.URI
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.collections.ArrayDeque
 
 class NetworkGuardianService : LifecycleService() {
-
     private var running = false
     private var job: Job? = null
     private var total = 0
     private var success = 0
     private var consecutiveFailures = 0
     private var lastLatency = -1L
+    private var lastScore = 0
     private var bytesUsed = 0L
+    private var sessionStartAt = 0L
+    private var sumLatency = 0L
+    private var latencySampleCount = 0L
+    private var lastAlertAt = 0L
+    private var alertedForEpisode = false
     private var wakeLock: PowerManager.WakeLock? = null
     private val latencyHistory = ArrayDeque<Long>()
     private val latencyByTarget = mutableMapOf<String, ArrayDeque<Long>>()
     private val rollingResults = ArrayDeque<Boolean>()
+    private val probeEngine = ProbeEngine()
 
     @Volatile
     private var networkState = "Connected"
@@ -58,39 +67,48 @@ class NetworkGuardianService : LifecycleService() {
 
     private var callbackRegistered = false
 
-    private val callback = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) {
-            updateNetwork(network, "Available")
-            appendEvent("NETWORK", "$networkKind available")
-            publish("$networkKind available")
-            // Wake the probe loop early instead of waiting for the next scheduled delay.
-            probeNowRequested = true
-        }
-
-        override fun onLost(network: Network) {
-            networkState = "Lost"
-            networkKind = "Unknown"
-            appendEvent("NETWORK", "Network lost")
-            publish("Network lost")
-        }
-
-        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-            networkState = if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
-                "Validated"
-            } else {
-                "Connected"
+    private val callback =
+        object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                updateNetwork(network, "Available")
+                appendEvent("NETWORK", "$networkKind available")
+                publish("$networkKind available")
+                // Wake the probe loop early instead of waiting for the next scheduled delay.
+                probeNowRequested = true
             }
-            networkKind = transportName(caps)
+
+            override fun onLost(network: Network) {
+                networkState = "Lost"
+                networkKind = "Unknown"
+                appendEvent("NETWORK", "Network lost")
+                publish("Network lost")
+            }
+
+            override fun onCapabilitiesChanged(
+                network: Network,
+                caps: NetworkCapabilities,
+            ) {
+                networkState =
+                    if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                        "Validated"
+                    } else {
+                        "Connected"
+                    }
+                networkKind = transportName(caps)
+            }
         }
-    }
 
     override fun onCreate() {
         super.onCreate()
-        createChannel()
+        createChannels()
         registerNetworkCallback()
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    override fun onStartCommand(
+        intent: Intent?,
+        flags: Int,
+        startId: Int,
+    ): Int {
         when (intent?.action) {
             ACTION_FORCE_RECONNECT -> restartMonitoring()
             ACTION_STOP_KEEP_ALIVE -> stopMonitoring()
@@ -100,98 +118,176 @@ class NetworkGuardianService : LifecycleService() {
         return START_STICKY
     }
 
+    private fun prefs(): SharedPreferences = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    private fun resetInMemoryCounters() {
+        total = 0
+        success = 0
+        consecutiveFailures = 0
+        lastLatency = -1L
+        lastScore = 0
+        bytesUsed = 0L
+        sumLatency = 0L
+        latencySampleCount = 0L
+        alertedForEpisode = false
+        latencyHistory.clear()
+        latencyByTarget.clear()
+        rollingResults.clear()
+    }
+
     private fun startMonitoring() {
         if (running) return
+        resetInMemoryCounters()
         running = true
-        getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit()
+        probeNowRequested = false
+        val now = System.currentTimeMillis()
+        sessionStartAt = now
+        val editor = prefs().edit()
+        STATS_KEYS.forEach { editor.remove(it) }
+        editor
             .putBoolean(KEY_ENABLED, true)
-            .putLong(KEY_HEARTBEAT, System.currentTimeMillis())
+            .putLong(KEY_HEARTBEAT, now)
+            .putLong(KEY_SESSION_STARTED_AT, now)
+            .putLong(KEY_NEXT_PROBE_AT, 0L)
             .apply()
         acquireWakeLock()
-        startForeground(NOTIFICATION_ID, notification("Starting adaptive guardian"))
-        job = lifecycleScope.launch(Dispatchers.IO) {
-            while (isActive && running) {
-                val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                val mode = prefs.getString(KEY_MODE, MODE_ADAPTIVE) ?: MODE_ADAPTIVE
-                val batch = probeTargets(targets(prefs))
-                val result = batch.selected
+        startForeground(NOTIFICATION_ID, notification(getString(R.string.notification_starting)))
+        NetKeeperWidgetProvider.updateAll(this)
+        KeepAliveTileService.requestTileUpdate(this)
+        launchLoop()
+    }
 
-                total++
-                if (result.ok) {
-                    success++
-                    consecutiveFailures = 0
-                } else {
-                    consecutiveFailures++
-                }
+    private fun launchLoop() {
+        job?.cancel()
+        job =
+            lifecycleScope.launch(Dispatchers.IO) {
+                while (isActive && running) {
+                    val prefs = prefs()
+                    val mode = prefs.getString(KEY_MODE, MODE_ADAPTIVE) ?: MODE_ADAPTIVE
+                    val wasCaptive = prefs.getBoolean(KEY_CAPTIVE_PORTAL, false)
+                    val batch = probeTargets(targets(prefs))
+                    val result = batch.selected
 
-                rollingResults.addLast(result.ok)
-                while (rollingResults.size > PingerMath.ROLLING_WINDOW) {
-                    rollingResults.removeFirst()
-                }
-
-                lastLatency = result.latencyMs ?: -1L
-                if (lastLatency >= 0) {
-                    latencyHistory.addLast(lastLatency)
-                    while (latencyHistory.size > PingerMath.JITTER_WINDOW) {
-                        latencyHistory.removeFirst()
+                    total++
+                    if (result.ok) {
+                        success++
+                        consecutiveFailures = 0
+                    } else {
+                        consecutiveFailures++
                     }
-                    val targetHistory = latencyByTarget.getOrPut(result.target) { ArrayDeque() }
-                    targetHistory.addLast(lastLatency)
-                    while (targetHistory.size > PingerMath.JITTER_WINDOW) {
-                        targetHistory.removeFirst()
+
+                    rollingResults.addLast(result.ok)
+                    while (rollingResults.size > PingerMath.ROLLING_WINDOW) {
+                        rollingResults.removeFirst()
                     }
+
+                    lastLatency = result.latencyMs ?: -1L
+                    if (lastLatency >= 0) {
+                        latencyHistory.addLast(lastLatency)
+                        while (latencyHistory.size > PingerMath.JITTER_WINDOW) {
+                            latencyHistory.removeFirst()
+                        }
+                        val targetHistory = latencyByTarget.getOrPut(result.target) { ArrayDeque() }
+                        targetHistory.addLast(lastLatency)
+                        while (targetHistory.size > PingerMath.JITTER_WINDOW) {
+                            targetHistory.removeFirst()
+                        }
+                        sumLatency += lastLatency
+                        latencySampleCount++
+                    }
+                    bytesUsed += result.bytesRead
+
+                    val loss = PingerMath.rollingLossPercent(rollingResults)
+                    val sessionLoss = PingerMath.sessionLossPercent(total, success)
+                    // Jitter only compares consecutive samples that came from the same target.
+                    val jitter = PingerMath.jitterMs(latencyByTarget[result.target]?.toList().orEmpty())
+                    val score = PingerMath.qualityScore(result.ok, lastLatency, jitter, loss)
+                    lastScore = score
+                    val state =
+                        when {
+                            !result.ok && consecutiveFailures >= 2 -> "RECOVERING"
+                            !result.ok -> "UNSTABLE"
+                            score < PingerMath.MIN_QUALITY_SCORE -> "DEGRADED"
+                            else -> "CONNECTED"
+                        }
+                    val latencyText = if (lastLatency >= 0) lastLatency.toString() else "—"
+                    val now = System.currentTimeMillis()
+                    val captive = result.captivePortal
+                    val waitMs = PingerMath.nextDelayMs(mode, result.ok, score, prefs.getInt(KEY_INTERVAL, 15))
+                    val timings = result.timings
+
+                    prefs
+                        .edit()
+                        .putString(KEY_LAST_STATUS, state)
+                        .putString(KEY_LAST_LATENCY, if (lastLatency >= 0) lastLatency.toString() else "")
+                        .putString(KEY_LAST_METHOD, result.method)
+                        .putString(KEY_LAST_TARGET, result.target)
+                        .putString(KEY_PRIMARY_STATUS, if (batch.primaryOk) "REACHABLE" else "UNREACHABLE")
+                        .putInt(KEY_TOTAL, total)
+                        .putInt(KEY_SUCCESS, success)
+                        .putInt(KEY_LOSS, loss)
+                        .putInt(KEY_SESSION_LOSS, sessionLoss)
+                        .putInt(KEY_JITTER, jitter)
+                        .putInt(KEY_SCORE, score)
+                        .putString(KEY_NETWORK_STATE, networkState)
+                        .putString(KEY_NETWORK_KIND, networkKind)
+                        .putLong(KEY_DATA_USED, bytesUsed)
+                        .putString(KEY_LATENCY_SAMPLES, latencyHistory.joinToString(","))
+                        .putBoolean(KEY_CAPTIVE_PORTAL, captive)
+                        .putString(
+                            KEY_TARGET_RESULTS,
+                            TargetResults.encode(
+                                batch.results.map {
+                                    TargetResult(it.target, it.ok, it.latencyMs, it.method)
+                                },
+                            ),
+                        ).putInt(KEY_DNS_MS, (timings.dnsMs ?: -1L).toInt())
+                        .putInt(KEY_TCP_MS, (timings.tcpMs ?: -1L).toInt())
+                        .putInt(KEY_TLS_MS, (timings.tlsMs ?: -1L).toInt())
+                        .putInt(KEY_TTFB_MS, (timings.ttfbMs ?: -1L).toInt())
+                        .putLong(KEY_LAST_PROBE_AT, now)
+                        .putLong(KEY_HEARTBEAT, now)
+                        .putLong(KEY_NEXT_PROBE_AT, now + waitMs)
+                        .apply()
+
+                    if (captive && !wasCaptive) {
+                        appendEvent("PORTAL", "Redirect to a different host/scheme detected — captive portal sign-in may be required")
+                    }
+                    appendEvent(
+                        state,
+                        "${result.method} ${result.target} · $latencyText ms · rolling loss $loss% · jitter ${jitter}ms · score $score",
+                    )
+                    publish("$state · $latencyText ms · score $score")
+                    maybeAlert(state, result, now, latencyText)
+
+                    val waitUntil = now + waitMs
+                    while (isActive && running && System.currentTimeMillis() < waitUntil) {
+                        if (probeNowRequested) break
+                        val remaining = waitUntil - System.currentTimeMillis()
+                        if (remaining <= 0L) break
+                        delay(minOf(remaining, 500L))
+                    }
+                    probeNowRequested = false
                 }
-                bytesUsed += result.bytesRead
-
-                val loss = PingerMath.rollingLossPercent(rollingResults)
-                val sessionLoss = PingerMath.sessionLossPercent(total, success)
-                // Jitter only compares consecutive samples that came from the same target.
-                val jitter = PingerMath.jitterMs(latencyByTarget[result.target]?.toList().orEmpty())
-                val score = PingerMath.qualityScore(result.ok, lastLatency, jitter, loss)
-                val state = when {
-                    !result.ok && consecutiveFailures >= 2 -> "RECOVERING"
-                    !result.ok -> "UNSTABLE"
-                    score < PingerMath.MIN_QUALITY_SCORE -> "DEGRADED"
-                    else -> "CONNECTED"
-                }
-                val latencyText = if (lastLatency >= 0) lastLatency.toString() else "—"
-
-                prefs.edit()
-                    .putString(KEY_LAST_STATUS, state)
-                    .putString(KEY_LAST_LATENCY, if (lastLatency >= 0) lastLatency.toString() else "")
-                    .putString(KEY_LAST_METHOD, result.method)
-                    .putString(KEY_LAST_TARGET, result.target)
-                    .putString(KEY_PRIMARY_STATUS, if (batch.primaryOk) "REACHABLE" else "UNREACHABLE")
-                    .putInt(KEY_TOTAL, total)
-                    .putInt(KEY_SUCCESS, success)
-                    .putInt(KEY_LOSS, loss)
-                    .putInt(KEY_SESSION_LOSS, sessionLoss)
-                    .putInt(KEY_JITTER, jitter)
-                    .putInt(KEY_SCORE, score)
-                    .putString(KEY_NETWORK_STATE, networkState)
-                    .putString(KEY_NETWORK_KIND, networkKind)
-                    .putLong(KEY_DATA_USED, bytesUsed)
-                    .putString(KEY_LATENCY_SAMPLES, latencyHistory.joinToString(","))
-                    .putLong(KEY_HEARTBEAT, System.currentTimeMillis())
-                    .apply()
-
-                appendEvent(
-                    state,
-                    "${result.method} ${result.target} · $latencyText ms · rolling loss $loss% · jitter ${jitter}ms · score $score",
-                )
-                publish("$state · $latencyText ms · score $score")
-
-                val waitMs = PingerMath.nextDelayMs(mode, result.ok, score, prefs.getInt(KEY_INTERVAL, 15))
-                val waitUntil = System.currentTimeMillis() + waitMs
-                while (isActive && running && System.currentTimeMillis() < waitUntil) {
-                    if (probeNowRequested) break
-                    val remaining = waitUntil - System.currentTimeMillis()
-                    if (remaining <= 0L) break
-                    delay(minOf(remaining, 500L))
-                }
-                probeNowRequested = false
             }
+    }
+
+    private fun maybeAlert(
+        state: String,
+        result: ProbeResult,
+        now: Long,
+        latencyText: String,
+    ) {
+        if (state == "UNSTABLE" || state == "RECOVERING") {
+            if (!alertedForEpisode && now - lastAlertAt >= ALERT_THROTTLE_MS) {
+                alertedForEpisode = true
+                lastAlertAt = now
+                if (prefs().getBoolean(KEY_ALERT_ENABLED, true)) {
+                    runCatching { notifyAlert(state, latencyText) }
+                }
+            }
+        } else if (result.ok) {
+            alertedForEpisode = false
         }
     }
 
@@ -207,202 +303,182 @@ class NetworkGuardianService : LifecycleService() {
         latencyByTarget.clear()
         rollingResults.clear()
         probeNowRequested = false
+        alertedForEpisode = false
+        prefs()
+            .edit()
+            .putLong(KEY_HEARTBEAT, System.currentTimeMillis())
+            .putLong(KEY_NEXT_PROBE_AT, 0L)
+            .apply()
         appendEvent("RECOVERY", "Manual network revalidation started")
-        running = false
-        startMonitoring()
+        launchLoop()
+    }
+
+    private fun recordSessionSummary() {
+        if (total <= 0) return
+        val now = System.currentTimeMillis()
+        val started = if (sessionStartAt > 0L) sessionStartAt else now
+        val avgLatency = if (latencySampleCount > 0L) (sumLatency / latencySampleCount).toInt() else 0
+        val summary =
+            SessionSummary(
+                startedAt = started,
+                durationSeconds = ((now - started) / 1000L).coerceAtLeast(1L),
+                totalProbes = total,
+                successProbes = success,
+                lossPercent = PingerMath.sessionLossPercent(total, success),
+                averageLatencyMs = avgLatency,
+                score = lastScore,
+            )
+        val prefs = prefs()
+        val updated = SessionHistory.add(prefs.getString(KEY_SESSION_HISTORY, "") ?: "", summary)
+        prefs.edit().putString(KEY_SESSION_HISTORY, updated).apply()
     }
 
     private fun resetStats() {
         val wasRunning = running
+        recordSessionSummary()
         job?.cancel()
         job = null
-        running = false
-        total = 0
-        success = 0
-        consecutiveFailures = 0
-        lastLatency = -1L
-        bytesUsed = 0L
-        latencyHistory.clear()
-        latencyByTarget.clear()
-        rollingResults.clear()
+        resetInMemoryCounters()
         probeNowRequested = false
 
-        val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        prefs.edit()
-            .remove(KEY_LAST_STATUS)
-            .remove(KEY_LAST_LATENCY)
-            .remove(KEY_LAST_METHOD)
-            .remove(KEY_LAST_TARGET)
-            .remove(KEY_PRIMARY_STATUS)
-            .remove(KEY_TOTAL)
-            .remove(KEY_SUCCESS)
-            .remove(KEY_LOSS)
-            .remove(KEY_SESSION_LOSS)
-            .remove(KEY_JITTER)
-            .remove(KEY_SCORE)
-            .remove(KEY_DATA_USED)
-            .remove(KEY_LATENCY_SAMPLES)
-            .apply()
+        val prefs = prefs()
+        val editor = prefs.edit()
+        STATS_KEYS.forEach { editor.remove(it) }
+        if (wasRunning) {
+            val now = System.currentTimeMillis()
+            sessionStartAt = now
+            editor.putLong(KEY_SESSION_STARTED_AT, now)
+            editor.putLong(KEY_HEARTBEAT, now)
+            editor.putLong(KEY_NEXT_PROBE_AT, 0L)
+        } else {
+            sessionStartAt = 0L
+            editor.remove(KEY_SESSION_STARTED_AT)
+        }
+        editor.apply()
         appendEvent("STATS", "Session counters reset")
 
         if (wasRunning) {
-            startMonitoring()
+            running = true
+            acquireWakeLock()
+            startForeground(NOTIFICATION_ID, notification(getString(R.string.notification_session_reset)))
+            NetKeeperWidgetProvider.updateAll(this)
+            launchLoop()
         } else {
+            running = false
             stopSelf()
         }
     }
 
     private fun targets(prefs: SharedPreferences): List<String> {
-        val custom = prefs.getString(KEY_TARGET, DEFAULT_TARGET) ?: DEFAULT_TARGET
-        return if (prefs.getBoolean(KEY_MULTI_TARGET, true)) {
-            listOf(custom, DEFAULT_TARGET, CLOUDFLARE_TARGET).distinct()
-        } else {
-            listOf(custom)
-        }
+        val primary = prefs.getString(KEY_TARGET, DEFAULT_TARGET) ?: DEFAULT_TARGET
+        val extras =
+            (prefs.getString(KEY_CUSTOM_TARGETS, "") ?: "")
+                .lines()
+                .mapNotNull { normaliseHttpsUrl(it) }
+        return PingerMath.buildTargetList(primary, extras, prefs.getBoolean(KEY_MULTI_TARGET, true))
     }
-
-    private data class ProbeResult(
-        val ok: Boolean,
-        val latencyMs: Long?,
-        val code: Int?,
-        val method: String,
-        val target: String,
-        val bytesRead: Long = 0L,
-    )
 
     private data class ProbeBatch(
         val selected: ProbeResult,
         val primaryOk: Boolean,
+        val results: List<ProbeResult>,
     )
 
-    private suspend fun probeTargets(targets: List<String>): ProbeBatch = coroutineScope {
-        val primaryTarget = targets.firstOrNull() ?: DEFAULT_TARGET
-        val results = targets.map { target ->
-            async(Dispatchers.IO) {
-                withTimeoutOrNull(3500L) { probe(target) }
-            }
-        }.awaitAll().filterNotNull()
-        val primary = results.firstOrNull { it.target == primaryTarget }
-        val selected = results.firstOrNull { it.ok }
-            ?: results.firstOrNull()
-            ?: ProbeResult(false, null, null, "TIMEOUT", primaryTarget)
-        ProbeBatch(selected, primary?.ok == true)
-    }
-
-    private fun probe(rawTarget: String): ProbeResult {
-        val target = runCatching {
-            val uri = URI(rawTarget)
-            if (uri.scheme == "https" && !uri.host.isNullOrBlank()) uri.toString() else null
-        }.getOrNull()
-        if (target == null) {
-            return ProbeResult(false, null, null, "INVALID", rawTarget.take(120))
+    private suspend fun probeTargets(targets: List<String>): ProbeBatch =
+        coroutineScope {
+            val primaryTarget = targets.firstOrNull() ?: DEFAULT_TARGET
+            val results =
+                targets
+                    .map { target ->
+                        async(Dispatchers.IO) { probeEngine.probe(target) }
+                    }.awaitAll()
+            val primary = results.firstOrNull { it.target == primaryTarget }
+            val selected =
+                results.firstOrNull { it.ok }
+                    ?: results.firstOrNull()
+                    ?: ProbeResult(false, null, null, "TIMEOUT", primaryTarget)
+            ProbeBatch(selected, primary?.ok == true, results)
         }
-        val head = probeRequest(target, "HEAD")
-        return if (head.code == 405 || head.code == 501) {
-            probeRequest(target, "GET")
-        } else {
-            head
-        }
-    }
 
-    private fun probeRequest(target: String, method: String): ProbeResult {
-        return try {
-            val started = System.nanoTime()
-            val connection = URI(target).toURL().openConnection() as HttpURLConnection
-            connection.requestMethod = method
-            connection.connectTimeout = 3000
-            connection.readTimeout = 3000
-            connection.instanceFollowRedirects = true
-            connection.useCaches = false
-            connection.setRequestProperty("Cache-Control", "no-cache")
-            connection.setRequestProperty("Connection", "close")
-            if (method == "GET") {
-                connection.setRequestProperty("Range", "bytes=0-1023")
-                connection.setRequestProperty("Accept-Encoding", "identity")
-            }
-
-            val code = connection.responseCode
-            var bytes = 0L
-            if (method == "GET") {
-                val stream: InputStream? =
-                    if (code >= 400) connection.errorStream else connection.inputStream
-                if (stream != null) {
-                    stream.use { input ->
-                        val buffer = ByteArray(1024)
-                        var totalRead = 0
-                        while (totalRead < 4096) {
-                            val read = input.read(buffer)
-                            if (read <= 0) break
-                            totalRead += read
-                        }
-                        bytes = totalRead.toLong()
-                    }
-                }
-            }
-            connection.disconnect()
-
-            ProbeResult(
-                ok = code in 200..399,
-                latencyMs = (System.nanoTime() - started) / 1_000_000,
-                code = code,
-                method = method,
-                target = target,
-                bytesRead = bytes,
-            )
-        } catch (t: Throwable) {
-            ProbeResult(false, null, null, "ERROR", target)
-        }
-    }
-
-    private fun updateNetwork(network: Network, state: String) {
+    private fun updateNetwork(
+        network: Network,
+        state: String,
+    ) {
         networkState = state
         val caps = getSystemService(ConnectivityManager::class.java).getNetworkCapabilities(network)
         networkKind = if (caps == null) "Unknown" else transportName(caps)
     }
 
-    private fun transportName(caps: NetworkCapabilities): String = when {
-        caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
-        caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Mobile data"
-        caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
-        caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "VPN"
-        else -> "Other"
-    }
+    private fun transportName(caps: NetworkCapabilities): String =
+        when {
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Mobile data"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "VPN"
+            else -> "Other"
+        }
 
-    private fun appendEvent(type: String, message: String) {
-        val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun appendEvent(
+        type: String,
+        message: String,
+    ) {
+        val prefs = prefs()
         val time = SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
         val old = prefs.getString(KEY_LOGS, "") ?: ""
-        val lines = (
-            listOf("$time  [$type]  $message") +
-                old.lines().filter { it.isNotBlank() }
+        val lines =
+            (
+                listOf("$time  [$type]  $message") +
+                    old.lines().filter { it.isNotBlank() }
             ).take(300)
         prefs.edit().putString(KEY_LOGS, lines.joinToString("\n")).apply()
     }
 
     private fun publish(text: String) {
-        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(text))
+        val targetHost =
+            (prefs().getString(KEY_LAST_TARGET, "") ?: "")
+                .substringAfter("//")
+                .substringBefore("/")
+        val detail =
+            buildString {
+                append(text)
+                if (networkKind.isNotBlank() && networkKind != "Unknown") append(" · ").append(networkKind)
+                if (targetHost.isNotBlank()) append(" · ").append(targetHost)
+            }
+        runCatching {
+            getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(detail))
+        }
+        NetKeeperWidgetProvider.updateAll(this)
+        KeepAliveTileService.requestTileUpdate(this)
     }
 
     private fun stopMonitoring() {
+        recordSessionSummary()
         running = false
         probeNowRequested = false
         job?.cancel()
         job = null
-        getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        prefs()
             .edit()
             .putBoolean(KEY_ENABLED, false)
+            .putLong(KEY_NEXT_PROBE_AT, 0L)
             .apply()
+        runCatching {
+            getSystemService(NotificationManager::class.java).cancel(ALERT_NOTIFICATION_ID)
+        }
         releaseWakeLock()
         stopForeground(STOP_FOREGROUND_REMOVE)
+        NetKeeperWidgetProvider.updateAll(this)
+        KeepAliveTileService.requestTileUpdate(this)
         stopSelf()
     }
 
     private fun acquireWakeLock() {
         runCatching {
             if (wakeLock == null) {
-                wakeLock = getSystemService(PowerManager::class.java)
-                    .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "NetKeeper:guardian")
-                    .apply { setReferenceCounted(false) }
+                wakeLock =
+                    getSystemService(PowerManager::class.java)
+                        .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "NetKeeper:guardian")
+                        .apply { setReferenceCounted(false) }
             }
             val lock = wakeLock
             if (lock != null && !lock.isHeld) {
@@ -422,31 +498,117 @@ class NetworkGuardianService : LifecycleService() {
     }
 
     private fun notification(text: String): Notification {
-        val stopIntent = PendingIntent.getService(
-            this,
-            1,
-            Intent(this, NetworkGuardianService::class.java).setAction(ACTION_STOP_KEEP_ALIVE),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        val stopAction = NotificationCompat.Action.Builder(0, "Stop", stopIntent).build()
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val stopIntent =
+            PendingIntent.getService(
+                this,
+                1,
+                Intent(this, NetworkGuardianService::class.java).setAction(ACTION_STOP_KEEP_ALIVE),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        val reconnectIntent =
+            PendingIntent.getService(
+                this,
+                2,
+                Intent(this, NetworkGuardianService::class.java).setAction(ACTION_FORCE_RECONNECT),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        val openIntent =
+            PendingIntent.getActivity(
+                this,
+                3,
+                Intent(this, MainActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        val reconnectAction =
+            NotificationCompat.Action
+                .Builder(
+                    0,
+                    getString(R.string.notification_action_reconnect),
+                    reconnectIntent,
+                ).build()
+        val stopAction =
+            NotificationCompat.Action
+                .Builder(
+                    0,
+                    getString(R.string.notification_action_stop),
+                    stopIntent,
+                ).build()
+        return NotificationCompat
+            .Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_s_monogram)
-            .setContentTitle("NetKeeper")
+            .setContentTitle(getString(R.string.app_name))
             .setContentText(text)
-            .setSubText("Adaptive network guardian")
+            .setSubText(getString(R.string.notification_subtext))
+            .setContentIntent(openIntent)
             .setOngoing(running)
             .setOnlyAlertOnce(true)
+            .addAction(reconnectAction)
             .addAction(stopAction)
             .build()
     }
 
-    private fun createChannel() {
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            "NetKeeper monitoring",
-            NotificationManager.IMPORTANCE_LOW,
+    private fun notifyAlert(
+        state: String,
+        latencyText: String,
+    ) {
+        val openIntent =
+            PendingIntent.getActivity(
+                this,
+                4,
+                Intent(this, MainActivity::class.java).setAction(ACTION_OPEN_LOGS),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        val title =
+            if (state == "RECOVERING") {
+                getString(R.string.alert_title_recovering)
+            } else {
+                getString(R.string.alert_title_unstable)
+            }
+        val channel =
+            if (prefs().getBoolean(KEY_ALERT_SOUND, true)) {
+                ALERT_CHANNEL_ID
+            } else {
+                ALERT_SILENT_CHANNEL_ID
+            }
+        val notification =
+            NotificationCompat
+                .Builder(this, channel)
+                .setSmallIcon(R.drawable.ic_s_monogram)
+                .setContentTitle(title)
+                .setContentText(getString(R.string.alert_text_format, latencyText))
+                .setContentIntent(openIntent)
+                .setAutoCancel(true)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .build()
+        getSystemService(NotificationManager::class.java).notify(ALERT_NOTIFICATION_ID, notification)
+    }
+
+    private fun createChannels() {
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_ID,
+                getString(R.string.notification_channel_monitoring),
+                NotificationManager.IMPORTANCE_LOW,
+            ),
         )
-        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        manager.createNotificationChannel(
+            NotificationChannel(
+                ALERT_CHANNEL_ID,
+                getString(R.string.notification_channel_alerts),
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ),
+        )
+        manager.createNotificationChannel(
+            NotificationChannel(
+                ALERT_SILENT_CHANNEL_ID,
+                getString(R.string.notification_channel_alerts_silent),
+                NotificationManager.IMPORTANCE_LOW,
+            ).apply {
+                setSound(null, null)
+                enableVibration(false)
+            },
+        )
     }
 
     private fun registerNetworkCallback() {
@@ -468,15 +630,19 @@ class NetworkGuardianService : LifecycleService() {
     }
 
     override fun onDestroy() {
+        if (running) recordSessionSummary()
         job?.cancel()
         running = false
         probeNowRequested = false
         unregisterNetworkCallback()
         releaseWakeLock()
-        getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        prefs()
             .edit()
             .putBoolean(KEY_ENABLED, false)
+            .putLong(KEY_NEXT_PROBE_AT, 0L)
             .apply()
+        NetKeeperWidgetProvider.updateAll(this)
+        KeepAliveTileService.requestTileUpdate(this)
         super.onDestroy()
     }
 
@@ -485,25 +651,38 @@ class NetworkGuardianService : LifecycleService() {
     companion object {
         const val ACTION_BOOT_SYNC = "com.netoptimizer.app.action.BOOT_SYNC"
         const val ACTION_FORCE_RECONNECT = "com.netoptimizer.app.action.FORCE_RECONNECT"
+        const val ACTION_OPEN_LOGS = "com.netoptimizer.app.action.OPEN_LOGS"
         const val ACTION_RESET_STATS = "com.netoptimizer.app.action.RESET_STATS"
         const val ACTION_START_KEEP_ALIVE = "com.netoptimizer.app.action.START_KEEP_ALIVE"
         const val ACTION_STOP_KEEP_ALIVE = "com.netoptimizer.app.action.STOP_KEEP_ALIVE"
 
         const val APPLE_TARGET = "https://captive.apple.com/hotspot-detect.html"
-        private const val CHANNEL_ID = "sayyxf_monitoring"
+        const val CHANNEL_ID = "sayyxf_monitoring"
+        const val ALERT_CHANNEL_ID = "sayyxf_alerts"
+        const val ALERT_SILENT_CHANNEL_ID = "sayyxf_alerts_silent"
         const val CLOUDFLARE_TARGET = "https://www.cloudflare.com/cdn-cgi/trace"
         const val DEFAULT_TARGET = "https://connectivitycheck.gstatic.com/generate_204"
         const val DIALOG_TARGET = "https://dialog.lk"
         const val FAST_TARGET = "https://fast.com"
         const val HUTCH_TARGET = "https://hutch.lk"
 
+        const val HEARTBEAT_STALE_MS = 75_000L
+        const val ALERT_THROTTLE_MS = 120_000L
+
+        const val KEY_ALERT_ENABLED = "alert_enabled"
+        const val KEY_ALERT_SOUND = "alert_sound"
+        const val KEY_CAPTIVE_PORTAL = "captive_portal"
+        const val KEY_CUSTOM_TARGETS = "custom_targets"
         const val KEY_DATA_USED = "data_used_bytes"
+        const val KEY_DNS_MS = "dns_ms"
         const val KEY_ENABLED = "monitoring_enabled"
         const val KEY_HEARTBEAT = "last_heartbeat"
         const val KEY_INTERVAL = "interval_seconds"
         const val KEY_JITTER = "jitter"
+        const val KEY_LANGUAGE = "app_language"
         const val KEY_LAST_LATENCY = "last_latency"
         const val KEY_LAST_METHOD = "last_method"
+        const val KEY_LAST_PROBE_AT = "last_probe_at"
         const val KEY_LAST_STATUS = "last_status"
         const val KEY_LAST_TARGET = "last_target"
         const val KEY_LATENCY_SAMPLES = "latency_samples"
@@ -513,12 +692,21 @@ class NetworkGuardianService : LifecycleService() {
         const val KEY_MULTI_TARGET = "multi_target"
         const val KEY_NETWORK_KIND = "network_kind"
         const val KEY_NETWORK_STATE = "network_state"
+        const val KEY_NEXT_PROBE_AT = "next_probe_at"
         const val KEY_PRIMARY_STATUS = "primary_status"
+        const val KEY_PURE_BLACK = "pure_black"
         const val KEY_SCORE = "quality_score"
+        const val KEY_SESSION_HISTORY = "session_history"
         const val KEY_SESSION_LOSS = "session_packet_loss"
+        const val KEY_SESSION_STARTED_AT = "session_started_at"
+        const val KEY_START_ON_BOOT = "start_on_boot"
         const val KEY_SUCCESS = "successful_probes"
         const val KEY_TARGET = "target_url"
+        const val KEY_TARGET_RESULTS = "target_results"
+        const val KEY_TCP_MS = "tcp_ms"
+        const val KEY_TLS_MS = "tls_ms"
         const val KEY_TOTAL = "total_probes"
+        const val KEY_TTFB_MS = "ttfb_ms"
 
         const val MICROSOFT_TARGET = "https://www.msftconnecttest.com/connecttest.txt"
         const val MODE_ADAPTIVE = "ADAPTIVE"
@@ -526,7 +714,33 @@ class NetworkGuardianService : LifecycleService() {
         const val MODE_POWER = "POWER"
         const val MODE_RADIO_WARM = "RADIO_WARM"
         const val NOTIFICATION_ID = 2048
+        const val ALERT_NOTIFICATION_ID = 4096
         const val PREFS = "pinger_preferences"
         const val SLT_TARGET = "https://www.slt.lk"
+
+        val STATS_KEYS =
+            listOf(
+                KEY_LAST_STATUS,
+                KEY_LAST_LATENCY,
+                KEY_LAST_METHOD,
+                KEY_LAST_TARGET,
+                KEY_PRIMARY_STATUS,
+                KEY_TOTAL,
+                KEY_SUCCESS,
+                KEY_LOSS,
+                KEY_SESSION_LOSS,
+                KEY_JITTER,
+                KEY_SCORE,
+                KEY_DATA_USED,
+                KEY_LATENCY_SAMPLES,
+                KEY_CAPTIVE_PORTAL,
+                KEY_TARGET_RESULTS,
+                KEY_DNS_MS,
+                KEY_TCP_MS,
+                KEY_TLS_MS,
+                KEY_TTFB_MS,
+                KEY_LAST_PROBE_AT,
+                KEY_NEXT_PROBE_AT,
+            )
     }
 }

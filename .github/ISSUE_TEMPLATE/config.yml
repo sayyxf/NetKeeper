@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Latest release & APK downloads
+    url: https://github.com/sayyxf/NetKeeper/releases/latest
+    about: Download the newest signed NetKeeper APK or AAB.
+  - name: Privacy policy
+    url: https://github.com/sayyxf/NetKeeper/blob/main/PRIVACY.md
+    about: Read how NetKeeper handles your data (short version: it stays on your device).
+  - name: Security reports
+    url: https://github.com/sayyxf/NetKeeper/security/advisories/new
+    about: Report a vulnerability privately.

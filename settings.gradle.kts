@@ -1,5 +1,9 @@
 pluginManagement {
     repositories {
+        val mirror = System.getenv("MAVEN_MIRROR_URL").orEmpty()
+        if (mirror.isNotBlank()) {
+            maven { url = uri(mirror) }
+        }
         google()
         mavenCentral()
         gradlePluginPortal()
@@ -9,6 +13,10 @@ pluginManagement {
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
+        val mirror = System.getenv("MAVEN_MIRROR_URL").orEmpty()
+        if (mirror.isNotBlank()) {
+            maven { url = uri(mirror) }
+        }
         google()
         mavenCentral()
     }

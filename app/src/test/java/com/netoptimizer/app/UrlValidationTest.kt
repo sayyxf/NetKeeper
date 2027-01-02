@@ -1,11 +1,11 @@
 package com.netoptimizer.app
 
+import com.netoptimizer.app.util.normaliseHttpsUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class UrlValidationTest {
-
     @Test
     fun acceptsValidHttpsUrlsAndTrimsWhitespace() {
         assertEquals("https://example.com", normaliseHttpsUrl("  https://example.com  "))

@@ -4,7 +4,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class PingerMathTest {
-
     @Test
     fun qualityScore_failedProbeAlwaysScoresZero() {
         assertEquals(0, PingerMath.qualityScore(false, 10L, 0, 0))

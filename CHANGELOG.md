@@ -1,0 +1,69 @@
+# Changelog
+
+All notable changes to NetKeeper (formerly SAYYXF PINGER) are documented here.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
+versions use the app's `X.Y.Z-premium` versionName.
+
+## [Unreleased]
+
+## [2.3.0] - 2027-01-02
+
+### Added
+- **Release signing in CI** – tagged builds are signed with a dedicated release keystore stored in GitHub Actions secrets, so future releases install over each other without uninstalling. The public certificate fingerprint is documented in the README.
+- **R8 code shrinking and resource shrinking** for release builds, with OkHttp/Kotlin keep rules.
+- **Tamil localization** (`values-ta`) with an Android 13+ `localeConfig` and an in-app language selector (System / English / தமிழ்). The language changes apply immediately.
+- **Captive portal detection** – redirects to a different host or to HTTP are flagged as captive portal instead of counting as a successful reachability probe, with a warning on Home and a log event.
+- **Instability alerts** – optional notification when the connection becomes UNSTABLE or RECOVERING, throttled to once per 2 minutes per episode, with separate ON/OFF and sound & vibration toggles.
+- **Quick Settings tile** (`KeepAliveTileService`) to start/stop monitoring from the notification shade.
+- **Home screen widget** (`NetKeeperWidgetProvider`) showing status, latency, score and a Start/Stop button.
+- **Static app shortcuts** for Start monitoring, Stop monitoring and View logs.
+- **Opt-in Start on boot** (default OFF) via `BootReceiver`.
+- **Notification improvements** – a **Reconnect** action, plus network kind and target host in the notification text.
+- **Logs tools** – category filter chips (All / Probes / Network / Events), text search, Copy and document export (SAF) alongside Share and Clear.
+- **Session history** – every stopped/reset session records duration, probes, average latency, loss % and quality score (last 10 kept). New History tab with CSV export.
+- **Live session info** – monitoring duration, last probe age and countdown to the next probe on Home.
+- **Per-target checks** – individual reachability and latency for each probed target on Home.
+- **Latency breakdown** – DNS, TCP, TLS and TTFB timings recorded with an OkHttp event listener.
+- **Multiple custom targets** – add, remove and reorder up to 6 targets in total (including multi-target fallbacks).
+- **Settings export/import** to a plain-text file via the system file picker (auto-backup stays disabled).
+- **Check for updates** button opening the latest GitHub release page.
+- **Optional AMOLED pure-black theme**.
+- **Accessibility** – TalkBack descriptions for the Canvas mascot and latency sparkline, scalable text layouts, and higher-contrast Material 3 colour scheme.
+- **Engineering** – version catalog (`gradle/libs.versions.toml`), Dependabot and Renovate configs, R8 rules, ktlint via the ktlint Gradle plugin, expanded JVM unit tests (MockWebServer, OkHttp TLS, Robolectric, Compose UI test), `lintDebug` in CI, Gradle dependency caching, version-from-tag derivation and a tag/CHANGELOG version check. `MainActivity` was split into `ui/` screens and components, `data/` helpers and `util/`.
+- **Documentation & distribution** – CHANGELOG, CONTRIBUTING, issue templates, Play Store readiness guide (AAB, targetSdk 36, Data safety, FGS justification), F-Droid/fastlane metadata, screenshots/social preview assets and release notes.
+
+### Changed
+- Target SDK raised from 35 to 36; `compileSdk` remains 37.
+- Probing now uses OkHttp with an event listener; HTTP 200–399 responses count as reachable only when the final URL stays on the target host/scheme.
+- Version name/code are derived from git tags (`vX.Y.Z` → `X.Y.Z-premium`, versionCode `X*100 + Y*10 + Z`), falling back to the in-development version on dirty trees.
+- The CI workflow now runs unit tests, lint, debug + release builds and AAB bundling, and publishes signed APK + AAB assets for version tags.
+
+### Fixed
+- Switching builds from debug-signed to release-signed fixes the "app not installed" error on updates. One uninstall of a previous debug-signed build is required when moving to the release-signed 2.3.0 APK.
+
+### Upgrade note
+- Because earlier releases were debug-signed (a different key each CI run), uninstall any older NetKeeper build once before installing the release-signed 2.3.0 APK. Future 2.3.x/2.x releases signed with the same release key will update in place.
+
+## [2.2.0] - 2027-01-01
+
+### Added
+- Scrollable Home dashboard with mascot, lateness sparkline, response-bytes card and note.
+- Live preference updates via `OnSharedPreferenceChangeListener`, 2 s stale-heartbeat ticker (`HEARTBEAT_STALE_MS = 75 s`).
+- Edge-to-edge layout, adaptive launcher icon with monochrome layer.
+- Partial wake lock (`NetKeeper:guardian`) and immediate probe on network available.
+- Per-target jitter histories, `latency_samples` history (last 30), `ACTION_RESET_STATS` / `resetStats()`.
+- Logs Share/Clear, timestamped `MM-dd HH:mm:ss` log lines.
+- Settings Reliability section (notification status, notification/battery settings shortcuts) and Maintenance section (Reconnect now, Reset session).
+- `PingerMath` pure helpers and JUnit tests, `PRIVACY.md`, CI tag auto-release.
+
+## [2.1.0] - 2027-01-01
+
+### Changed
+- Rebranded SAYYXF PINGER to **NetKeeper** with new adaptive icon and README.
+- Package/applicationId `com.netoptimizer.app` and preferences name `pinger_preferences` kept for compatibility.
+
+## [2.0.0] - 2027-01-01
+
+### Added
+- Reconstructed Kotlin/Compose source for SAYYXF PINGER.
+- First rebuilt APK published alongside the original APK.

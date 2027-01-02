@@ -1,0 +1,30 @@
+NetKeeper (formerly SAYYXF PINGER) is a lightweight, privacy-friendly network keep-alive and HTTPS reachability monitor for Android 8.0+.
+
+Stay connected. Stay in control.
+
+NetKeeper runs a user-started foreground service that periodically checks whether your connection can actually reach the internet, then shows live latency, rolling loss, jitter, response bytes and a 0–100 connection quality score with a latency trend graph.
+
+Key features:
+• One-tap Keep-Alive with a Quick Settings tile, home screen widget and app shortcuts
+• Live network dashboard: status, latency, loss, jitter, quality score, target, request method and response bytes
+• Latency trend sparkline and friendly network mascot
+• DNS / TCP / TLS / TTFB latency breakdown
+• Adaptive, Radio warm, Gaming and Power saver guardian modes with multi-target fallback
+• Presets for Google, Cloudflare, Dialog, SLT-MOBITEL, Hutch, Fast.com, Microsoft and Apple, plus custom HTTPS targets (add, remove and reorder)
+• Captive portal detection for Wi-Fi sign-in pages
+• Real-time connection logs with search, category filters, Share, Copy and file export
+• Session history with CSV export
+• Optional instability alerts with sound & vibration control
+• Tamil and English interface with an in-app language selector
+• Optional AMOLED pure-black theme
+• Settings export/import to a local file
+• Opt-in start after reboot (off by default)
+• No accounts, no ads, no analytics, no trackers
+
+Important:
+HTTP timing is not ICMP ping. NetKeeper measures HTTPS reachability and application-level response time. It does not tunnel your traffic, does not bypass ISP throttling and does not guarantee lower latency. Background monitoring may be limited by aggressive battery optimisation on some devices; NetKeeper includes shortcuts to notification and battery settings to help.
+
+Privacy:
+All stats, logs and settings stay on your device. Nothing is uploaded anywhere. See PRIVACY.md in the repository.
+
+NetKeeper is open source (MIT) by Sayyaf Sameer (sayyxf).

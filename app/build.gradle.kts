@@ -1,10 +1,55 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
-    id("com.android.application")
-    id("org.jetbrains.kotlin.android")
-    id("org.jetbrains.kotlin.plugin.compose")
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.ktlint)
 }
+
+/** Runs git and returns trimmed stdout, or null when git fails. */
+fun gitOutput(
+    vararg args: String,
+    workingDir: File = rootProject.projectDir,
+): String? =
+    runCatching {
+        val process =
+            ProcessBuilder("git", *args)
+                .directory(workingDir)
+                .redirectErrorStream(true)
+                .start()
+        val output = process.inputStream.bufferedReader().use { it.readText() }
+        if (process.waitFor() == 0) output.trim() else null
+    }.getOrNull()
+
+/**
+ * Derives versionName/versionCode from a release tag (vX.Y.Z) when building a clean tag checkout.
+ * Falls back to the in-development version for local working trees and main branch builds.
+ */
+fun deriveVersion(): Pair<String, Int> {
+    val tagRegex = Regex("""^v?(\d+)\.(\d+)\.(\d+)$""")
+
+    fun parseTag(tag: String?): Pair<String, Int>? {
+        val match = tagRegex.matchEntire(tag?.trim() ?: return null) ?: return null
+        val (major, minor, patch) = match.destructured
+        return "$major.$minor.$patch-premium" to
+            (major.toInt() * 100 + minor.toInt() * 10 + patch.toInt())
+    }
+
+    if (System.getenv("GITHUB_REF_TYPE") == "tag") {
+        parseTag(System.getenv("GITHUB_REF_NAME"))?.let { return it }
+    }
+    val isDirty = gitOutput("status", "--porcelain")?.isNotBlank() ?: true
+    if (!isDirty) {
+        parseTag(gitOutput("describe", "--tags", "--exact-match", "HEAD"))?.let { return it }
+    }
+    return "2.3.0-premium" to 230
+}
+
+val (appVersionName, appVersionCode) = deriveVersion()
+
+val releaseKeystorePath: String? = System.getenv("NETKEEPER_KEYSTORE_FILE")?.takeIf { it.isNotBlank() }
+val hasReleaseKeystore = releaseKeystorePath != null && file(releaseKeystorePath).exists()
 
 android {
     namespace = "com.netoptimizer.app"
@@ -13,21 +58,34 @@ android {
     defaultConfig {
         applicationId = "com.netoptimizer.app"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 22
-        versionName = "2.2.0-premium"
+        targetSdk = 36
+        versionCode = appVersionCode
+        versionName = appVersionName
         vectorDrawables {
             useSupportLibrary = true
         }
     }
 
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            create("release") {
+                storeFile = file(releaseKeystorePath!!)
+                storePassword = System.getenv("NETKEEPER_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("NETKEEPER_KEY_ALIAS")
+                keyPassword = System.getenv("NETKEEPER_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 
@@ -38,6 +96,13 @@ android {
 
     buildFeatures {
         compose = true
+    }
+
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            isReturnDefaultValues = true
+        }
     }
 
     packaging {
@@ -53,22 +118,53 @@ kotlin {
     }
 }
 
+ktlint {
+    android.set(true)
+}
+
+tasks.withType<Test>().configureEach {
+    // Optional Maven mirror for Robolectric's android-all runtime jar when Maven Central is unreachable.
+    val mirror = System.getenv("MAVEN_MIRROR_URL").orEmpty()
+    if (mirror.isNotBlank()) {
+        systemProperty("robolectric.dependency.repo.url", mirror)
+    }
+}
+
+tasks.register("printVersion") {
+    val name = appVersionName
+    val code = appVersionCode
+    doLast {
+        println("versionName=$name versionCode=$code")
+    }
+}
+
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
+    val composeBom = platform(libs.androidx.compose.bom)
     implementation(composeBom)
 
-    implementation("androidx.core:core-ktx:1.19.1")
-    implementation("androidx.activity:activity-compose:1.13.1")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.1")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
-    implementation("androidx.lifecycle:lifecycle-service:2.11.1")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.service)
+    implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.okhttp)
 
-    implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.ui:ui-graphics")
-    implementation("androidx.compose.foundation:foundation")
-    implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-extended:1.7.8")
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.ui.graphics)
+    implementation(libs.androidx.compose.foundation)
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.material.icons.extended)
 
-    testImplementation("junit:junit:4.13.2")
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
+
+    testImplementation(composeBom)
+    testImplementation(libs.junit)
+    testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.okhttp.tls)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(libs.androidx.test.ext.junit)
+    testImplementation(libs.androidx.compose.ui.test.junit4)
 }
