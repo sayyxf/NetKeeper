@@ -3,10 +3,17 @@ package com.netoptimizer.app
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
@@ -21,6 +28,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -54,6 +63,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
@@ -61,6 +71,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -74,7 +85,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -82,12 +95,15 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.netoptimizer.app.service.NetworkGuardianService
 import com.netoptimizer.app.ui.theme.SayyxfTheme
 import kotlinx.coroutines.delay
+import java.net.URI
 
-private const val DEFAULT_TARGET = "https://connectivitycheck.gstatic.com/generate_204"
+private const val HEARTBEAT_STALE_MS = 75_000L
 
 class MainActivity : ComponentActivity() {
 
@@ -97,32 +113,64 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
         if (Build.VERSION.SDK_INT >= 33) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         setContent {
             SayyxfTheme {
-                NetKeeperApp(::startMonitoring, ::stopMonitoring)
+                NetKeeperApp(
+                    start = ::startMonitoring,
+                    stop = ::stopMonitoring,
+                    reconnectNow = ::forceReconnect,
+                    resetSession = ::resetSession,
+                )
             }
         }
     }
 
+    private fun prefs(): SharedPreferences =
+        getSharedPreferences(NetworkGuardianService.PREFS, Context.MODE_PRIVATE)
+
     private fun startMonitoring() {
-        getSharedPreferences("pinger_preferences", Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean("monitoring_enabled", true)
+        prefs().edit()
+            .putBoolean(NetworkGuardianService.KEY_ENABLED, true)
+            .putLong(NetworkGuardianService.KEY_HEARTBEAT, System.currentTimeMillis())
             .apply()
         ContextCompat.startForegroundService(
             this,
             Intent(this, NetworkGuardianService::class.java)
-                .setAction("com.netoptimizer.app.action.START_KEEP_ALIVE"),
+                .setAction(NetworkGuardianService.ACTION_START_KEEP_ALIVE),
         )
     }
 
     private fun stopMonitoring() {
+        prefs().edit()
+            .putBoolean(NetworkGuardianService.KEY_ENABLED, false)
+            .apply()
         startService(
             Intent(this, NetworkGuardianService::class.java)
-                .setAction("com.netoptimizer.app.action.STOP_KEEP_ALIVE"),
+                .setAction(NetworkGuardianService.ACTION_STOP_KEEP_ALIVE),
+        )
+    }
+
+    private fun forceReconnect() {
+        prefs().edit()
+            .putLong(NetworkGuardianService.KEY_HEARTBEAT, System.currentTimeMillis())
+            .apply()
+        startService(
+            Intent(this, NetworkGuardianService::class.java)
+                .setAction(NetworkGuardianService.ACTION_FORCE_RECONNECT),
+        )
+    }
+
+    private fun resetSession() {
+        startService(
+            Intent(this, NetworkGuardianService::class.java)
+                .setAction(NetworkGuardianService.ACTION_RESET_STATS),
         )
     }
 }
@@ -133,20 +181,102 @@ private enum class Page {
     SETTINGS,
 }
 
+private data class HomeSnapshot(
+    val status: String,
+    val latency: String,
+    val total: Int,
+    val success: Int,
+    val loss: Int,
+    val jitter: Int,
+    val score: Int,
+    val networkState: String,
+    val networkKind: String,
+    val primaryStatus: String,
+    val sessionLoss: Int,
+    val responseBytes: Long,
+    val method: String,
+    val targetUrl: String,
+    val latencySamples: List<Long>,
+)
+
+private fun readHomeSnapshot(prefs: SharedPreferences): HomeSnapshot {
+    val samples = (prefs.getString(NetworkGuardianService.KEY_LATENCY_SAMPLES, "") ?: "")
+        .split(',')
+        .mapNotNull { it.trim().toLongOrNull() }
+        .takeLast(30)
+    return HomeSnapshot(
+        status = prefs.getString(NetworkGuardianService.KEY_LAST_STATUS, "READY") ?: "READY",
+        latency = prefs.getString(NetworkGuardianService.KEY_LAST_LATENCY, "") ?: "",
+        total = prefs.getInt(NetworkGuardianService.KEY_TOTAL, 0),
+        success = prefs.getInt(NetworkGuardianService.KEY_SUCCESS, 0),
+        loss = prefs.getInt(NetworkGuardianService.KEY_LOSS, 0),
+        jitter = prefs.getInt(NetworkGuardianService.KEY_JITTER, 0),
+        score = prefs.getInt(NetworkGuardianService.KEY_SCORE, 0),
+        networkState = prefs.getString(NetworkGuardianService.KEY_NETWORK_STATE, "Waiting") ?: "Waiting",
+        networkKind = prefs.getString(NetworkGuardianService.KEY_NETWORK_KIND, "Unknown") ?: "Unknown",
+        primaryStatus = prefs.getString(NetworkGuardianService.KEY_PRIMARY_STATUS, "—") ?: "—",
+        sessionLoss = prefs.getInt(NetworkGuardianService.KEY_SESSION_LOSS, 0),
+        responseBytes = prefs.getLong(NetworkGuardianService.KEY_DATA_USED, 0L),
+        method = prefs.getString(NetworkGuardianService.KEY_LAST_METHOD, "HEAD") ?: "HEAD",
+        targetUrl = prefs.getString(NetworkGuardianService.KEY_TARGET, NetworkGuardianService.DEFAULT_TARGET)
+            ?: NetworkGuardianService.DEFAULT_TARGET,
+        latencySamples = samples,
+    )
+}
+
+/** Trims and validates an HTTPS URL. Returns null when the URL is not a usable HTTPS address. */
+fun normaliseHttpsUrl(raw: String): String? {
+    val trimmed = raw.trim()
+    if (!trimmed.startsWith("https://") || trimmed.length <= 8) return null
+    return runCatching {
+        val uri = URI(trimmed)
+        if (uri.scheme == "https" && !uri.host.isNullOrBlank()) trimmed else null
+    }.getOrNull()
+}
+
 @Composable
-private fun NetKeeperApp(start: () -> Unit, stop: () -> Unit) {
+private fun rememberPrefsVersion(prefs: SharedPreferences): Int {
+    var version by remember { mutableStateOf(0) }
+    DisposableEffect(prefs) {
+        val mainHandler = Handler(Looper.getMainLooper())
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            mainHandler.post { version++ }
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose {
+            prefs.unregisterOnSharedPreferenceChangeListener(listener)
+        }
+    }
+    return version
+}
+
+@Composable
+private fun NetKeeperApp(
+    start: () -> Unit,
+    stop: () -> Unit,
+    reconnectNow: () -> Unit,
+    resetSession: () -> Unit,
+) {
     var page by remember { mutableStateOf(Page.HOME) }
-    var enabled by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val prefs = remember {
-        context.getSharedPreferences("pinger_preferences", Context.MODE_PRIVATE)
+        context.getSharedPreferences(NetworkGuardianService.PREFS, Context.MODE_PRIVATE)
     }
+    val prefsVersion = rememberPrefsVersion(prefs)
 
+    // Low-frequency ticker only to detect a stale service heartbeat (service gone without clearing the flag).
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
-            enabled = prefs.getBoolean("monitoring_enabled", false)
-            delay(1000)
+            now = System.currentTimeMillis()
+            delay(2000)
         }
+    }
+
+    val enabled = remember(prefsVersion, now) {
+        val flag = prefs.getBoolean(NetworkGuardianService.KEY_ENABLED, false)
+        val heartbeat = prefs.getLong(NetworkGuardianService.KEY_HEARTBEAT, 0L)
+        flag && (heartbeat == 0L || now - heartbeat <= HEARTBEAT_STALE_MS)
     }
 
     Scaffold(
@@ -175,28 +305,44 @@ private fun NetKeeperApp(start: () -> Unit, stop: () -> Unit) {
     ) { padding ->
         Box(Modifier.padding(padding)) {
             when (page) {
-                Page.HOME -> HomePage(
-                    enabled = enabled,
-                    onToggle = { checked ->
-                        enabled = checked
-                        if (checked) start() else stop()
-                    },
-                    openSettings = { page = Page.SETTINGS },
+                Page.HOME -> {
+                    val snapshot = remember(prefsVersion) { readHomeSnapshot(prefs) }
+                    HomePage(
+                        enabled = enabled,
+                        snapshot = snapshot,
+                        onToggle = { checked ->
+                            if (checked) start() else stop()
+                        },
+                        openSettings = { page = Page.SETTINGS },
+                    )
+                }
+                Page.LOGS -> {
+                    val logs = remember(prefsVersion) {
+                        prefs.getString(NetworkGuardianService.KEY_LOGS, "") ?: ""
+                    }
+                    LogsPage(
+                        logs = logs,
+                        onClear = {
+                            prefs.edit().remove(NetworkGuardianService.KEY_LOGS).apply()
+                        },
+                    )
+                }
+                Page.SETTINGS -> SettingsPage(
+                    onReconnect = reconnectNow,
+                    onResetSession = resetSession,
                 )
-                Page.LOGS -> LogsPage()
-                Page.SETTINGS -> SettingsPage()
             }
         }
     }
 }
 
 @Composable
-private fun HomePage(enabled: Boolean, onToggle: (Boolean) -> Unit, openSettings: () -> Unit) {
-    val context = LocalContext.current
-    val prefs = remember {
-        context.getSharedPreferences("pinger_preferences", Context.MODE_PRIVATE)
-    }
-
+private fun HomePage(
+    enabled: Boolean,
+    snapshot: HomeSnapshot,
+    onToggle: (Boolean) -> Unit,
+    openSettings: () -> Unit,
+) {
     val pulse by rememberInfiniteTransition(label = "pulse").animateFloat(
         initialValue = 0.82f,
         targetValue = 1f,
@@ -207,42 +353,16 @@ private fun HomePage(enabled: Boolean, onToggle: (Boolean) -> Unit, openSettings
         label = "pulse",
     )
 
-    var status by remember { mutableStateOf("READY") }
-    var latency by remember { mutableStateOf("—") }
-    var total by remember { mutableStateOf(0) }
-    var success by remember { mutableStateOf(0) }
-    var loss by remember { mutableStateOf(0) }
-    var jitter by remember { mutableStateOf(0) }
-    var score by remember { mutableStateOf(0) }
-    var networkState by remember { mutableStateOf("Waiting") }
-    var networkKind by remember { mutableStateOf("Unknown") }
-    var primaryStatus by remember { mutableStateOf("—") }
-    var sessionLoss by remember { mutableStateOf(0) }
-    var dataUsed by remember { mutableStateOf(0L) }
-
-    LaunchedEffect(Unit) {
-        while (true) {
-            status = prefs.getString("last_status", "READY") ?: "READY"
-            val latencyValue = prefs.getString("last_latency", "")
-            latency = if (latencyValue.isNullOrBlank()) "—" else latencyValue
-            total = prefs.getInt("total_probes", 0)
-            success = prefs.getInt("successful_probes", 0)
-            loss = prefs.getInt("packet_loss", 0)
-            jitter = prefs.getInt("jitter", 0)
-            score = prefs.getInt("quality_score", 0)
-            networkState = prefs.getString("network_state", "Waiting") ?: "Waiting"
-            networkKind = prefs.getString("network_kind", "Unknown") ?: "Unknown"
-            primaryStatus = prefs.getString("primary_status", "—") ?: "—"
-            sessionLoss = prefs.getInt("session_packet_loss", 0)
-            dataUsed = prefs.getLong("data_used_bytes", 0L)
-            delay(1000)
-        }
-    }
+    val status = snapshot.status
+    val latency = if (snapshot.latency.isBlank()) "—" else snapshot.latency
+    val total = snapshot.total
+    val score = snapshot.score
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF080B12))
+            .verticalScroll(rememberScrollState())
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -354,12 +474,12 @@ private fun HomePage(enabled: Boolean, onToggle: (Boolean) -> Unit, openSettings
                     style = MaterialTheme.typography.titleLarge,
                 )
                 Text(
-                    text = "$networkKind · $networkState · Quality score ${if (total == 0) "—" else score}/100",
+                    text = "${snapshot.networkKind} · ${snapshot.networkState} · Quality score ${if (total == 0) "—" else score}/100",
                     color = Color(0xFFAAB8C8),
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Text(
-                    text = "Primary target: $primaryStatus · Session loss: ${if (total == 0) "—" else "$sessionLoss%"} · HTTP timing is not ICMP ping.",
+                    text = "Primary target: ${snapshot.primaryStatus} · Session loss: ${if (total == 0) "—" else "${snapshot.sessionLoss}%"} · HTTP timing is not ICMP ping.",
                     color = Color(0xFFAAB8C8),
                     style = MaterialTheme.typography.labelSmall,
                 )
@@ -368,8 +488,23 @@ private fun HomePage(enabled: Boolean, onToggle: (Boolean) -> Unit, openSettings
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Metric("LATENCY", if (latency == "—") "—" else "$latency ms")
-                    Metric("LOSS", if (total == 0) "—" else "$loss%")
-                    Metric("JITTER", if (total < 2) "—" else "$jitter ms")
+                    Metric("LOSS", if (total == 0) "—" else "${snapshot.loss}%")
+                    Metric("JITTER", if (total < 2) "—" else "${snapshot.jitter} ms")
+                }
+                if (snapshot.latencySamples.size >= 2) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "LATENCY TREND · LAST ${snapshot.latencySamples.size} SAMPLES",
+                            color = Color(0xFFAAB8C8),
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                        LatencySparkline(
+                            samples = snapshot.latencySamples,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(56.dp),
+                        )
+                    }
                 }
             }
         }
@@ -380,14 +515,14 @@ private fun HomePage(enabled: Boolean, onToggle: (Boolean) -> Unit, openSettings
         ) {
             InfoCard(
                 title = "Target",
-                value = (prefs.getString("target_url", DEFAULT_TARGET) ?: DEFAULT_TARGET)
+                value = snapshot.targetUrl
                     .substringAfter("//")
                     .take(24),
                 icon = Icons.Rounded.Language,
             )
             InfoCard(
                 title = "Method",
-                value = prefs.getString("last_method", "HEAD") ?: "HEAD",
+                value = snapshot.method,
                 icon = Icons.Rounded.DataUsage,
             )
         }
@@ -397,8 +532,8 @@ private fun HomePage(enabled: Boolean, onToggle: (Boolean) -> Unit, openSettings
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             InfoCard(
-                title = "Data used",
-                value = formatBytes(dataUsed),
+                title = "Response bytes",
+                value = formatBytes(snapshot.responseBytes),
                 icon = Icons.Rounded.DataUsage,
             )
             InfoCard(
@@ -408,12 +543,53 @@ private fun HomePage(enabled: Boolean, onToggle: (Boolean) -> Unit, openSettings
             )
         }
 
-        Spacer(Modifier.weight(1f))
-
         Text(
-            text = "Low-data mode uses lightweight HTTPS requests. Actual traffic depends on the server and network.",
+            text = "Low-data mode uses lightweight HTTPS requests. Response bytes counts only the payload read from GET fallback responses — HEAD headers and connection overhead are not included. Actual traffic depends on the server and network.",
             color = Color(0xFFAAB8C8),
             style = MaterialTheme.typography.labelSmall,
+        )
+    }
+}
+
+@Composable
+private fun LatencySparkline(samples: List<Long>, modifier: Modifier = Modifier) {
+    val lineColor = Color(0xFF7DE7FF)
+    val fillColor = Color(0xFF7DE7FF)
+    Canvas(modifier) {
+        if (samples.size < 2) return@Canvas
+        val maxValue = (samples.maxOrNull() ?: 1L).coerceAtLeast(1L)
+        val minValue = samples.minOrNull() ?: 0L
+        val range = (maxValue - minValue).coerceAtLeast(1L).toFloat()
+        val chartWidth = size.width
+        val chartHeight = size.height
+        val stepX = chartWidth / (samples.size - 1).toFloat()
+        val path = Path()
+        val fillPath = Path()
+        samples.forEachIndexed { index, value ->
+            val normalized = (value - minValue) / range
+            val x = index * stepX
+            val y = chartHeight - (normalized * (chartHeight - 6f)) - 3f
+            if (index == 0) {
+                path.moveTo(x, y)
+                fillPath.moveTo(x, chartHeight)
+                fillPath.lineTo(x, y)
+            } else {
+                path.lineTo(x, y)
+                fillPath.lineTo(x, y)
+            }
+        }
+        fillPath.lineTo(chartWidth, chartHeight)
+        fillPath.close()
+        drawPath(
+            path = fillPath,
+            brush = Brush.verticalGradient(
+                listOf(fillColor.copy(alpha = 0.28f), Color.Transparent),
+            ),
+        )
+        drawPath(
+            path = path,
+            color = lineColor,
+            style = Stroke(width = 2.5f, cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
     }
 }
@@ -512,21 +688,8 @@ private fun NetworkMascot(status: String, score: Int) {
 }
 
 @Composable
-private fun LogsPage() {
+private fun LogsPage(logs: String, onClear: () -> Unit) {
     val context = LocalContext.current
-    val prefs = remember {
-        context.getSharedPreferences("pinger_preferences", Context.MODE_PRIVATE)
-    }
-    var logs by remember {
-        mutableStateOf(prefs.getString("connection_logs", "") ?: "")
-    }
-
-    LaunchedEffect(Unit) {
-        while (true) {
-            logs = prefs.getString("connection_logs", "") ?: ""
-            delay(1000)
-        }
-    }
 
     Column(
         modifier = Modifier
@@ -536,23 +699,22 @@ private fun LogsPage() {
     ) {
         Brand()
         Spacer(Modifier.height(18.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "Connection logs",
-                fontWeight = FontWeight.SemiBold,
-                style = MaterialTheme.typography.headlineSmall,
-            )
-            TextButton(
-                onClick = {
-                    prefs.edit().remove("connection_logs").apply()
-                    logs = ""
-                },
+        Text(
+            text = "Connection logs",
+            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.headlineSmall,
+        )
+        if (logs.isNotBlank()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
             ) {
-                Text("Clear")
+                TextButton(onClick = { shareLogs(context, logs) }) {
+                    Text("Share")
+                }
+                TextButton(onClick = onClear) {
+                    Text("Clear")
+                }
             }
         }
 
@@ -563,6 +725,7 @@ private fun LogsPage() {
                 color = Color(0xFFAAB8C8),
             )
         } else {
+            Spacer(Modifier.height(6.dp))
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(logs.lines().filter { it.isNotBlank() }) { line ->
                     Card(
@@ -581,17 +744,36 @@ private fun LogsPage() {
     }
 }
 
+private fun shareLogs(context: Context, logs: String) {
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, "NetKeeper connection logs")
+        putExtra(Intent.EXTRA_TEXT, logs)
+    }
+    runCatching {
+        context.startActivity(Intent.createChooser(intent, "Share NetKeeper logs"))
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SettingsPage() {
+private fun SettingsPage(
+    onReconnect: () -> Unit,
+    onResetSession: () -> Unit,
+) {
     val context = LocalContext.current
     val prefs = remember {
-        context.getSharedPreferences("pinger_preferences", Context.MODE_PRIVATE)
+        context.getSharedPreferences(NetworkGuardianService.PREFS, Context.MODE_PRIVATE)
     }
-    var interval by remember { mutableStateOf(prefs.getInt("interval_seconds", 15)) }
+    var interval by remember { mutableStateOf(prefs.getInt(NetworkGuardianService.KEY_INTERVAL, 15)) }
     var target by remember {
-        mutableStateOf(prefs.getString("target_url", DEFAULT_TARGET) ?: DEFAULT_TARGET)
+        mutableStateOf(
+            prefs.getString(NetworkGuardianService.KEY_TARGET, NetworkGuardianService.DEFAULT_TARGET)
+                ?: NetworkGuardianService.DEFAULT_TARGET,
+        )
     }
     var custom by remember { mutableStateOf(target) }
+    var customError by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = Modifier
@@ -613,9 +795,10 @@ private fun SettingsPage() {
             title = "Keep-alive interval",
             description = "Shorter intervals can improve continuity but use more battery and data.",
         ) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 listOf(
                     5 to "Turbo",
@@ -627,7 +810,7 @@ private fun SettingsPage() {
                         selected = interval == seconds,
                         onClick = {
                             interval = seconds
-                            prefs.edit().putInt("interval_seconds", seconds).apply()
+                            prefs.edit().putInt(NetworkGuardianService.KEY_INTERVAL, seconds).apply()
                         },
                         label = { Text(label) },
                     )
@@ -645,14 +828,14 @@ private fun SettingsPage() {
             description = "Choose a preset or enter an HTTPS health URL such as a game server endpoint.",
         ) {
             val presets = listOf(
-                "https://connectivitycheck.gstatic.com/generate_204" to "Google connectivity · 204",
-                "https://www.cloudflare.com/cdn-cgi/trace" to "Cloudflare trace",
-                "https://dialog.lk" to "Dialog Sri Lanka",
-                "https://www.slt.lk" to "SLT-MOBITEL Sri Lanka",
-                "https://hutch.lk" to "Hutch Sri Lanka",
-                "https://fast.com" to "Fast.com · Netflix route",
-                "https://www.msftconnecttest.com/connecttest.txt" to "Microsoft connectivity",
-                "https://captive.apple.com/hotspot-detect.html" to "Apple captive portal check",
+                NetworkGuardianService.DEFAULT_TARGET to "Google connectivity · 204",
+                NetworkGuardianService.CLOUDFLARE_TARGET to "Cloudflare trace",
+                NetworkGuardianService.DIALOG_TARGET to "Dialog Sri Lanka",
+                NetworkGuardianService.SLT_TARGET to "SLT-MOBITEL Sri Lanka",
+                NetworkGuardianService.HUTCH_TARGET to "Hutch Sri Lanka",
+                NetworkGuardianService.FAST_TARGET to "Fast.com · Netflix route",
+                NetworkGuardianService.MICROSOFT_TARGET to "Microsoft connectivity",
+                NetworkGuardianService.APPLE_TARGET to "Apple captive portal check",
             )
             presets.forEach { (url, label) ->
                 Row(
@@ -665,7 +848,8 @@ private fun SettingsPage() {
                         onClick = {
                             target = url
                             custom = url
-                            prefs.edit().putString("target_url", url).apply()
+                            customError = null
+                            prefs.edit().putString(NetworkGuardianService.KEY_TARGET, url).apply()
                         },
                     )
                     Column {
@@ -680,18 +864,33 @@ private fun SettingsPage() {
             }
             OutlinedTextField(
                 value = custom,
-                onValueChange = { custom = it },
+                onValueChange = {
+                    custom = it
+                    customError = null
+                },
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("Custom HTTPS URL") },
+                isError = customError != null,
                 supportingText = {
-                    Text("HTTPS only. Fast.com is for Netflix-route reachability; it does not measure speed inside this keep-alive loop.")
+                    Text(
+                        customError
+                            ?: "HTTPS only. Fast.com is for Netflix-route reachability; it does not measure speed inside this keep-alive loop.",
+                    )
                 },
                 trailingIcon = {
                     IconButton(
                         onClick = {
-                            if (custom.startsWith("https://") && custom.length > 8) {
-                                target = custom
-                                prefs.edit().putString("target_url", custom).apply()
+                            val normalised = normaliseHttpsUrl(custom)
+                            if (normalised == null) {
+                                customError = "Enter a valid HTTPS URL, for example https://example.com/health"
+                            } else {
+                                custom = normalised
+                                customError = null
+                                target = normalised
+                                prefs.edit()
+                                    .putString(NetworkGuardianService.KEY_TARGET, normalised)
+                                    .apply()
+                                Toast.makeText(context, "Target saved", Toast.LENGTH_SHORT).show()
                             }
                         },
                     ) {
@@ -702,31 +901,37 @@ private fun SettingsPage() {
             )
         }
 
+        Spacer(Modifier.height(16.dp))
+
         SettingSection(
             title = "Guardian mode",
             description = "Adaptive mode slows down on healthy connections and switches to 5-second recovery checks when instability appears.",
         ) {
             var mode by remember {
-                mutableStateOf(prefs.getString("guardian_mode", "ADAPTIVE") ?: "ADAPTIVE")
+                mutableStateOf(
+                    prefs.getString(NetworkGuardianService.KEY_MODE, NetworkGuardianService.MODE_ADAPTIVE)
+                        ?: NetworkGuardianService.MODE_ADAPTIVE,
+                )
             }
             var multiTarget by remember {
-                mutableStateOf(prefs.getBoolean("multi_target", true))
+                mutableStateOf(prefs.getBoolean(NetworkGuardianService.KEY_MULTI_TARGET, true))
             }
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 listOf(
-                    "ADAPTIVE" to "Adaptive",
-                    "RADIO_WARM" to "Radio warm",
-                    "GAMING" to "Gaming",
-                    "POWER" to "Power saver",
+                    NetworkGuardianService.MODE_ADAPTIVE to "Adaptive",
+                    NetworkGuardianService.MODE_RADIO_WARM to "Radio warm",
+                    NetworkGuardianService.MODE_GAMING to "Gaming",
+                    NetworkGuardianService.MODE_POWER to "Power saver",
                 ).forEach { (value, label) ->
                     FilterChip(
                         selected = mode == value,
                         onClick = {
                             mode = value
-                            prefs.edit().putString("guardian_mode", value).apply()
+                            prefs.edit().putString(NetworkGuardianService.KEY_MODE, value).apply()
                         },
                         label = { Text(label) },
                     )
@@ -740,7 +945,7 @@ private fun SettingsPage() {
                     checked = multiTarget,
                     onCheckedChange = { checked ->
                         multiTarget = checked
-                        prefs.edit().putBoolean("multi_target", checked).apply()
+                        prefs.edit().putBoolean(NetworkGuardianService.KEY_MULTI_TARGET, checked).apply()
                     },
                 )
                 Spacer(Modifier.width(8.dp))
@@ -748,16 +953,102 @@ private fun SettingsPage() {
             }
         }
 
+        Spacer(Modifier.height(16.dp))
+
+        SettingSection(
+            title = "Reliability",
+            description = "Keep Android from silencing NetKeeper in the background. Some manufacturers also need auto-start or battery settings changed manually.",
+        ) {
+            val notificationsEnabled = rememberNotificationsEnabled()
+            Text(
+                text = if (notificationsEnabled) {
+                    "Notifications: enabled"
+                } else {
+                    "Notifications: disabled — allow them so the keep-alive status stays visible."
+                },
+                color = if (notificationsEnabled) Color(0xFF9FE6B0) else Color(0xFFFFB86B),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(onClick = { openNotificationSettings(context) }) {
+                    Text("Notification settings")
+                }
+                OutlinedButton(onClick = { openBatterySettings(context) }) {
+                    Text("Battery optimisation")
+                }
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+
+        SettingSection(
+            title = "Maintenance",
+            description = "Reconnect now restarts monitoring with a fresh probe. Reset session clears counters, response bytes, latency trend and quality score.",
+        ) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(onClick = onReconnect) {
+                    Text("Reconnect now")
+                }
+                OutlinedButton(onClick = onResetSession) {
+                    Text("Reset session")
+                }
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+
         SettingSection(
             title = "Behavior",
             description = "NetKeeper measures connectivity. It cannot guarantee lower ISP latency or prevent every OEM from stopping background work.",
         ) {
             Text("✓ Background foreground service", color = Color(0xFF9FE6B0))
+            Text("✓ Partial wake lock during monitoring", color = Color(0xFF9FE6B0))
+            Text("✓ Immediate probe on network change", color = Color(0xFF9FE6B0))
             Text("✓ HEAD request with GET fallback", color = Color(0xFF9FE6B0))
             Text("✓ Real-time connection logs", color = Color(0xFF9FE6B0))
             Text("✓ No hidden analytics", color = Color(0xFF9FE6B0))
         }
+
+        Spacer(Modifier.height(24.dp))
     }
+}
+
+@Composable
+private fun rememberNotificationsEnabled(): Boolean {
+    val context = LocalContext.current
+    var enabled by remember {
+        mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled())
+    }
+    LifecycleResumeEffect(Unit) {
+        enabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
+        onPauseOrDispose { }
+    }
+    return enabled
+}
+
+private fun openNotificationSettings(context: Context) {
+    val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+    launchSettings(context, intent)
+}
+
+private fun openBatterySettings(context: Context) {
+    launchSettings(context, Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+}
+
+private fun launchSettings(context: Context, intent: Intent) {
+    runCatching { context.startActivity(intent) }
+        .onFailure {
+            runCatching { context.startActivity(Intent(Settings.ACTION_SETTINGS)) }
+        }
 }
 
 private fun formatBytes(bytes: Long): String = when {

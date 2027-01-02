@@ -11,6 +11,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
@@ -31,8 +32,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.collections.ArrayDeque
-import kotlin.math.abs
-import kotlin.math.roundToInt
 
 class NetworkGuardianService : LifecycleService() {
 
@@ -43,7 +42,9 @@ class NetworkGuardianService : LifecycleService() {
     private var consecutiveFailures = 0
     private var lastLatency = -1L
     private var bytesUsed = 0L
+    private var wakeLock: PowerManager.WakeLock? = null
     private val latencyHistory = ArrayDeque<Long>()
+    private val latencyByTarget = mutableMapOf<String, ArrayDeque<Long>>()
     private val rollingResults = ArrayDeque<Boolean>()
 
     @Volatile
@@ -52,6 +53,9 @@ class NetworkGuardianService : LifecycleService() {
     @Volatile
     private var networkKind = "Unknown"
 
+    @Volatile
+    private var probeNowRequested = false
+
     private var callbackRegistered = false
 
     private val callback = object : ConnectivityManager.NetworkCallback() {
@@ -59,6 +63,8 @@ class NetworkGuardianService : LifecycleService() {
             updateNetwork(network, "Available")
             appendEvent("NETWORK", "$networkKind available")
             publish("$networkKind available")
+            // Wake the probe loop early instead of waiting for the next scheduled delay.
+            probeNowRequested = true
         }
 
         override fun onLost(network: Network) {
@@ -88,6 +94,7 @@ class NetworkGuardianService : LifecycleService() {
         when (intent?.action) {
             ACTION_FORCE_RECONNECT -> restartMonitoring()
             ACTION_STOP_KEEP_ALIVE -> stopMonitoring()
+            ACTION_RESET_STATS -> resetStats()
             ACTION_BOOT_SYNC, ACTION_START_KEEP_ALIVE, null -> startMonitoring()
         }
         return START_STICKY
@@ -99,7 +106,9 @@ class NetworkGuardianService : LifecycleService() {
         getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_ENABLED, true)
+            .putLong(KEY_HEARTBEAT, System.currentTimeMillis())
             .apply()
+        acquireWakeLock()
         startForeground(NOTIFICATION_ID, notification("Starting adaptive guardian"))
         job = lifecycleScope.launch(Dispatchers.IO) {
             while (isActive && running) {
@@ -117,27 +126,33 @@ class NetworkGuardianService : LifecycleService() {
                 }
 
                 rollingResults.addLast(result.ok)
-                while (rollingResults.size > 20) {
+                while (rollingResults.size > PingerMath.ROLLING_WINDOW) {
                     rollingResults.removeFirst()
                 }
 
                 lastLatency = result.latencyMs ?: -1L
                 if (lastLatency >= 0) {
                     latencyHistory.addLast(lastLatency)
-                    while (latencyHistory.size > 30) {
+                    while (latencyHistory.size > PingerMath.JITTER_WINDOW) {
                         latencyHistory.removeFirst()
+                    }
+                    val targetHistory = latencyByTarget.getOrPut(result.target) { ArrayDeque() }
+                    targetHistory.addLast(lastLatency)
+                    while (targetHistory.size > PingerMath.JITTER_WINDOW) {
+                        targetHistory.removeFirst()
                     }
                 }
                 bytesUsed += result.bytesRead
 
-                val loss = rollingResults.count { !it } * 100 / rollingResults.size.coerceAtLeast(1)
-                val sessionLoss = ((total - success).toDouble() / total * 100).roundToInt()
-                val jitter = calculateJitter()
-                val score = qualityScore(result.ok, lastLatency, jitter, loss)
+                val loss = PingerMath.rollingLossPercent(rollingResults)
+                val sessionLoss = PingerMath.sessionLossPercent(total, success)
+                // Jitter only compares consecutive samples that came from the same target.
+                val jitter = PingerMath.jitterMs(latencyByTarget[result.target]?.toList().orEmpty())
+                val score = PingerMath.qualityScore(result.ok, lastLatency, jitter, loss)
                 val state = when {
                     !result.ok && consecutiveFailures >= 2 -> "RECOVERING"
                     !result.ok -> "UNSTABLE"
-                    score < 60 -> "DEGRADED"
+                    score < PingerMath.MIN_QUALITY_SCORE -> "DEGRADED"
                     else -> "CONNECTED"
                 }
                 val latencyText = if (lastLatency >= 0) lastLatency.toString() else "—"
@@ -157,6 +172,8 @@ class NetworkGuardianService : LifecycleService() {
                     .putString(KEY_NETWORK_STATE, networkState)
                     .putString(KEY_NETWORK_KIND, networkKind)
                     .putLong(KEY_DATA_USED, bytesUsed)
+                    .putString(KEY_LATENCY_SAMPLES, latencyHistory.joinToString(","))
+                    .putLong(KEY_HEARTBEAT, System.currentTimeMillis())
                     .apply()
 
                 appendEvent(
@@ -164,7 +181,16 @@ class NetworkGuardianService : LifecycleService() {
                     "${result.method} ${result.target} · $latencyText ms · rolling loss $loss% · jitter ${jitter}ms · score $score",
                 )
                 publish("$state · $latencyText ms · score $score")
-                delay(nextDelay(mode, result.ok, score, prefs.getInt(KEY_INTERVAL, 15)))
+
+                val waitMs = PingerMath.nextDelayMs(mode, result.ok, score, prefs.getInt(KEY_INTERVAL, 15))
+                val waitUntil = System.currentTimeMillis() + waitMs
+                while (isActive && running && System.currentTimeMillis() < waitUntil) {
+                    if (probeNowRequested) break
+                    val remaining = waitUntil - System.currentTimeMillis()
+                    if (remaining <= 0L) break
+                    delay(minOf(remaining, 500L))
+                }
+                probeNowRequested = false
             }
         }
     }
@@ -178,10 +204,52 @@ class NetworkGuardianService : LifecycleService() {
         job = null
         consecutiveFailures = 0
         latencyHistory.clear()
+        latencyByTarget.clear()
         rollingResults.clear()
+        probeNowRequested = false
         appendEvent("RECOVERY", "Manual network revalidation started")
         running = false
         startMonitoring()
+    }
+
+    private fun resetStats() {
+        val wasRunning = running
+        job?.cancel()
+        job = null
+        running = false
+        total = 0
+        success = 0
+        consecutiveFailures = 0
+        lastLatency = -1L
+        bytesUsed = 0L
+        latencyHistory.clear()
+        latencyByTarget.clear()
+        rollingResults.clear()
+        probeNowRequested = false
+
+        val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        prefs.edit()
+            .remove(KEY_LAST_STATUS)
+            .remove(KEY_LAST_LATENCY)
+            .remove(KEY_LAST_METHOD)
+            .remove(KEY_LAST_TARGET)
+            .remove(KEY_PRIMARY_STATUS)
+            .remove(KEY_TOTAL)
+            .remove(KEY_SUCCESS)
+            .remove(KEY_LOSS)
+            .remove(KEY_SESSION_LOSS)
+            .remove(KEY_JITTER)
+            .remove(KEY_SCORE)
+            .remove(KEY_DATA_USED)
+            .remove(KEY_LATENCY_SAMPLES)
+            .apply()
+        appendEvent("STATS", "Session counters reset")
+
+        if (wasRunning) {
+            startMonitoring()
+        } else {
+            stopSelf()
+        }
     }
 
     private fun targets(prefs: SharedPreferences): List<String> {
@@ -286,49 +354,6 @@ class NetworkGuardianService : LifecycleService() {
         }
     }
 
-    private fun nextDelay(mode: String, ok: Boolean, score: Int, base: Int): Long {
-        val normal = when (mode) {
-            MODE_POWER -> 30_000L
-            MODE_RADIO_WARM -> 8_000L
-            MODE_GAMING -> 10_000L
-            else -> base.coerceIn(5, 60) * 1000L
-        }
-        if (!ok || score < 55) return 5_000L
-        if (mode != MODE_ADAPTIVE || score < 90) return normal
-        return 30_000L
-    }
-
-    private fun calculateJitter(): Int {
-        if (latencyHistory.size < 2) return 0
-        var sum = 0L
-        var count = 0
-        var previous = latencyHistory.first()
-        for (current in latencyHistory.drop(1)) {
-            sum += abs(current - previous)
-            previous = current
-            count++
-        }
-        if (count == 0) return 0
-        return (sum / count).toInt()
-    }
-
-    private fun qualityScore(ok: Boolean, latency: Long, jitter: Int, loss: Int): Int {
-        if (!ok) return 0
-        val latencyScore = when {
-            latency < 60 -> 40
-            latency < 120 -> 30
-            latency < 250 -> 18
-            else -> 8
-        }
-        val jitterScore = when {
-            jitter < 10 -> 30
-            jitter < 30 -> 22
-            jitter < 70 -> 12
-            else -> 4
-        }
-        return (latencyScore + jitterScore + (30 - loss.coerceIn(0, 30))).coerceIn(0, 100)
-    }
-
     private fun updateNetwork(network: Network, state: String) {
         networkState = state
         val caps = getSystemService(ConnectivityManager::class.java).getNetworkCapabilities(network)
@@ -345,7 +370,7 @@ class NetworkGuardianService : LifecycleService() {
 
     private fun appendEvent(type: String, message: String) {
         val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val time = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+        val time = SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
         val old = prefs.getString(KEY_LOGS, "") ?: ""
         val lines = (
             listOf("$time  [$type]  $message") +
@@ -360,14 +385,40 @@ class NetworkGuardianService : LifecycleService() {
 
     private fun stopMonitoring() {
         running = false
+        probeNowRequested = false
         job?.cancel()
         job = null
         getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_ENABLED, false)
             .apply()
+        releaseWakeLock()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
+    }
+
+    private fun acquireWakeLock() {
+        runCatching {
+            if (wakeLock == null) {
+                wakeLock = getSystemService(PowerManager::class.java)
+                    .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "NetKeeper:guardian")
+                    .apply { setReferenceCounted(false) }
+            }
+            val lock = wakeLock
+            if (lock != null && !lock.isHeld) {
+                lock.acquire()
+            }
+        }
+    }
+
+    private fun releaseWakeLock() {
+        runCatching {
+            val lock = wakeLock
+            if (lock != null && lock.isHeld) {
+                lock.release()
+            }
+        }
+        wakeLock = null
     }
 
     private fun notification(text: String): Notification {
@@ -419,7 +470,9 @@ class NetworkGuardianService : LifecycleService() {
     override fun onDestroy() {
         job?.cancel()
         running = false
+        probeNowRequested = false
         unregisterNetworkCallback()
+        releaseWakeLock()
         getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_ENABLED, false)
@@ -432,6 +485,7 @@ class NetworkGuardianService : LifecycleService() {
     companion object {
         const val ACTION_BOOT_SYNC = "com.netoptimizer.app.action.BOOT_SYNC"
         const val ACTION_FORCE_RECONNECT = "com.netoptimizer.app.action.FORCE_RECONNECT"
+        const val ACTION_RESET_STATS = "com.netoptimizer.app.action.RESET_STATS"
         const val ACTION_START_KEEP_ALIVE = "com.netoptimizer.app.action.START_KEEP_ALIVE"
         const val ACTION_STOP_KEEP_ALIVE = "com.netoptimizer.app.action.STOP_KEEP_ALIVE"
 
@@ -445,12 +499,14 @@ class NetworkGuardianService : LifecycleService() {
 
         const val KEY_DATA_USED = "data_used_bytes"
         const val KEY_ENABLED = "monitoring_enabled"
+        const val KEY_HEARTBEAT = "last_heartbeat"
         const val KEY_INTERVAL = "interval_seconds"
         const val KEY_JITTER = "jitter"
         const val KEY_LAST_LATENCY = "last_latency"
         const val KEY_LAST_METHOD = "last_method"
         const val KEY_LAST_STATUS = "last_status"
         const val KEY_LAST_TARGET = "last_target"
+        const val KEY_LATENCY_SAMPLES = "latency_samples"
         const val KEY_LOGS = "connection_logs"
         const val KEY_LOSS = "packet_loss"
         const val KEY_MODE = "guardian_mode"

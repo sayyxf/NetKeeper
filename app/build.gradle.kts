@@ -14,8 +14,8 @@ android {
         applicationId = "com.netoptimizer.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 21
-        versionName = "2.1.0-premium"
+        versionCode = 22
+        versionName = "2.2.0-premium"
         vectorDrawables {
             useSupportLibrary = true
         }
@@ -60,6 +60,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.19.1")
     implementation("androidx.activity:activity-compose:1.13.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
     implementation("androidx.lifecycle:lifecycle-service:2.11.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 
@@ -68,4 +69,6 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended:1.7.8")
+
+    testImplementation("junit:junit:4.13.2")
 }
