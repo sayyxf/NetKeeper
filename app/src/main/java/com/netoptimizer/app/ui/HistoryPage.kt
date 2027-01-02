@@ -44,6 +44,9 @@ internal fun HistoryPage(
 ) {
     val context = LocalContext.current
     val currentSessions by rememberUpdatedState(sessions)
+    val exportFailedMessage = stringResource(R.string.toast_export_failed)
+    val historyExportedMessage = stringResource(R.string.toast_history_exported)
+    val exportFilename = stringResource(R.string.history_export_filename)
 
     val exportLauncher =
         rememberLauncherForActivityResult(
@@ -59,7 +62,7 @@ internal fun HistoryPage(
                 Toast
                     .makeText(
                         context,
-                        context.getString(if (ok) R.string.toast_history_exported else R.string.toast_export_failed),
+                        if (ok) historyExportedMessage else exportFailedMessage,
                         Toast.LENGTH_SHORT,
                     ).show()
             }
@@ -101,7 +104,7 @@ internal fun HistoryPage(
             ) {
                 OutlinedButton(
                     onClick = {
-                        exportLauncher.launch(context.getString(R.string.history_export_filename))
+                        exportLauncher.launch(exportFilename)
                     },
                 ) {
                     Text(stringResource(R.string.history_export))

@@ -70,6 +70,14 @@ internal fun SettingsPage(
             context.getSharedPreferences(NetworkGuardianService.PREFS, Context.MODE_PRIVATE)
         }
 
+    val exportFailedMessage = stringResource(R.string.toast_export_failed)
+    val settingsExportedMessage = stringResource(R.string.toast_settings_exported)
+    val targetSavedMessage = stringResource(R.string.toast_target_saved)
+    val extraTargetsLimitMessage = stringResource(R.string.extra_targets_limit)
+    val targetAddedMessage = stringResource(R.string.toast_target_added)
+    val exportFilename = stringResource(R.string.settings_export_filename)
+    val historyClearedMessage = stringResource(R.string.toast_history_cleared)
+
     val interval = remember(prefsVersion) { prefs.getInt(NetworkGuardianService.KEY_INTERVAL, 15) }
     val target =
         remember(prefsVersion) {
@@ -163,7 +171,7 @@ internal fun SettingsPage(
                 Toast
                     .makeText(
                         context,
-                        context.getString(if (ok) R.string.toast_settings_exported else R.string.toast_export_failed),
+                        if (ok) settingsExportedMessage else exportFailedMessage,
                         Toast.LENGTH_SHORT,
                     ).show()
             }
@@ -322,7 +330,7 @@ internal fun SettingsPage(
                                 Toast
                                     .makeText(
                                         context,
-                                        context.getString(R.string.toast_target_saved),
+                                        targetSavedMessage,
                                         Toast.LENGTH_SHORT,
                                     ).show()
                             }
@@ -439,7 +447,7 @@ internal fun SettingsPage(
                             Toast
                                 .makeText(
                                     context,
-                                    context.getString(R.string.extra_targets_limit),
+                                    extraTargetsLimitMessage,
                                     Toast.LENGTH_SHORT,
                                 ).show()
                         } else {
@@ -451,7 +459,7 @@ internal fun SettingsPage(
                             Toast
                                 .makeText(
                                     context,
-                                    context.getString(R.string.toast_target_added),
+                                    targetAddedMessage,
                                     Toast.LENGTH_SHORT,
                                 ).show()
                         }
@@ -589,7 +597,7 @@ internal fun SettingsPage(
             ) {
                 OutlinedButton(
                     onClick = {
-                        exportLauncher.launch(context.getString(R.string.settings_export_filename))
+                        exportLauncher.launch(exportFilename)
                     },
                 ) {
                     Text(stringResource(R.string.btn_export_settings))
@@ -603,7 +611,7 @@ internal fun SettingsPage(
                         Toast
                             .makeText(
                                 context,
-                                context.getString(R.string.toast_history_cleared),
+                                historyClearedMessage,
                                 Toast.LENGTH_SHORT,
                             ).show()
                     },

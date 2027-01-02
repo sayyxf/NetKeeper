@@ -109,6 +109,7 @@ class NetworkGuardianService : LifecycleService() {
         flags: Int,
         startId: Int,
     ): Int {
+        super.onStartCommand(intent, flags, startId)
         when (intent?.action) {
             ACTION_FORCE_RECONNECT -> restartMonitoring()
             ACTION_STOP_KEEP_ALIVE -> stopMonitoring()

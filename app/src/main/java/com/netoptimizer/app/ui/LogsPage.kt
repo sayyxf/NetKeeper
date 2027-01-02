@@ -55,6 +55,9 @@ internal fun LogsPage(
     var query by remember { mutableStateOf("") }
     var category by remember { mutableStateOf(LogCategory.ALL) }
     val filtered = remember(logs, query, category) { LogParser.filter(logs, query, category) }
+    val exportFailedMessage = stringResource(R.string.toast_export_failed)
+    val logsExportedMessage = stringResource(R.string.toast_logs_exported)
+    val exportFilename = stringResource(R.string.export_logs_filename)
 
     val exportLauncher =
         rememberLauncherForActivityResult(
@@ -70,7 +73,7 @@ internal fun LogsPage(
                 Toast
                     .makeText(
                         context,
-                        context.getString(if (ok) R.string.toast_logs_exported else R.string.toast_export_failed),
+                        if (ok) logsExportedMessage else exportFailedMessage,
                         Toast.LENGTH_SHORT,
                     ).show()
             }
@@ -101,7 +104,7 @@ internal fun LogsPage(
                 TextButton(onClick = { copyLogs(context, logs) }) {
                     Text(stringResource(R.string.action_copy))
                 }
-                TextButton(onClick = { exportLauncher.launch(context.getString(R.string.export_logs_filename)) }) {
+                TextButton(onClick = { exportLauncher.launch(exportFilename) }) {
                     Text(stringResource(R.string.action_export))
                 }
                 TextButton(onClick = onClear) {

@@ -106,7 +106,7 @@ internal fun Brand() {
         Spacer(Modifier.width(10.dp))
         Column {
             Text(
-                text = stringResource(R.string.app_name).uppercase(Locale.getDefault()),
+                text = stringResource(R.string.app_name).uppercase(Locale.ROOT),
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.5.sp,
             )
