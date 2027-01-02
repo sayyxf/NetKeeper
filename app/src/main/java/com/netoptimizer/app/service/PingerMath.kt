@@ -17,6 +17,14 @@ object PingerMath {
     const val ROLLING_WINDOW = 20
     const val JITTER_WINDOW = 30
     const val MAX_TARGETS = 6
+    const val OUTAGE_HOLD_MS = 5 * 60_000L
+    const val OUTAGE_AFTER_FAILURES = 3
+    const val STATUS_OUTAGE = "OUTAGE"
+    const val STATUS_RECOVERING = "RECOVERING"
+    const val STATUS_UNSTABLE = "UNSTABLE"
+    const val STATUS_DEGRADED = "DEGRADED"
+    const val STATUS_CONNECTED = "CONNECTED"
+    private val OUTAGE_BACKOFF_MS = longArrayOf(5_000L, 10_000L, 20_000L, 30_000L)
 
     /** Builds the ordered, de-duplicated probe list for the current settings. */
     fun buildTargetList(
@@ -25,13 +33,23 @@ object PingerMath {
         multiTarget: Boolean,
     ): List<String> {
         val targets = mutableListOf<String>()
-        targets += primary
-        targets += extras
-        if (multiTarget) {
-            targets += NetworkGuardianService.DEFAULT_TARGET
-            targets += NetworkGuardianService.CLOUDFLARE_TARGET
+        if (primary.isNotBlank()) targets += primary
+        // Reserve room for the two fallback targets so extra URLs can never silently drop them.
+        val extraLimit = maxExtraTargets(multiTarget)
+        var addedExtras = 0
+        for (extra in extras) {
+            if (addedExtras >= extraLimit) break
+            if (extra.isNotBlank() && extra !in targets) {
+                targets += extra
+                addedExtras++
+            }
         }
-        return targets.filter { it.isNotBlank() }.distinct().take(MAX_TARGETS)
+        if (multiTarget) {
+            for (fallback in listOf(NetworkGuardianService.DEFAULT_TARGET, NetworkGuardianService.CLOUDFLARE_TARGET)) {
+                if (fallback !in targets) targets += fallback
+            }
+        }
+        return targets.take(MAX_TARGETS)
     }
 
     /**
@@ -74,6 +92,57 @@ object PingerMath {
                 else -> 4
             }
         return (latencyScore + jitterScore + (30 - lossPercent.coerceIn(0, 30))).coerceIn(0, 100)
+    }
+
+    /**
+     * Extra targets that can be added without silently exceeding [MAX_TARGETS]. Multi-target
+     * fallback reserves two slots for [NetworkGuardianService.DEFAULT_TARGET] and
+     * [NetworkGuardianService.CLOUDFLARE_TARGET], plus one slot for the primary target.
+     */
+    fun maxExtraTargets(multiTarget: Boolean): Int = MAX_TARGETS - 1 - if (multiTarget) 2 else 0
+
+    /**
+     * Status shown for a probe result. A failed probe while the default network is gone, or after
+     * [OUTAGE_AFTER_FAILURES] consecutive failures on a stale interface, is an OUTAGE (protected
+     * session). Other repeated failures are RECOVERING and single failures are UNSTABLE.
+     */
+    fun deriveStatus(
+        ok: Boolean,
+        consecutiveFailures: Int,
+        score: Int,
+        networkLost: Boolean,
+    ): String =
+        when {
+            ok -> if (score < MIN_QUALITY_SCORE) STATUS_DEGRADED else STATUS_CONNECTED
+            networkLost || consecutiveFailures >= OUTAGE_AFTER_FAILURES -> STATUS_OUTAGE
+            consecutiveFailures >= 2 -> STATUS_RECOVERING
+            else -> STATUS_UNSTABLE
+        }
+
+    /** Gentle probe backoff while the network is down: 5s for first retries, then 10s, 20s, 30s. */
+    fun outageBackoffMs(consecutiveFailures: Int): Long =
+        OUTAGE_BACKOFF_MS[
+            (consecutiveFailures - OUTAGE_AFTER_FAILURES).coerceIn(0, OUTAGE_BACKOFF_MS.lastIndex),
+        ]
+
+    /**
+     * True when a START_STICKY null-intent restart should continue the persisted session instead
+     * of starting a fresh one. A user-initiated start never resumes old counters.
+     */
+    fun canResumeSession(
+        resumeRequested: Boolean,
+        enabled: Boolean,
+        sessionStartedAt: Long,
+        totalProbes: Int,
+    ): Boolean = resumeRequested && enabled && sessionStartedAt > 0L && totalProbes > 0
+
+    /** Milliseconds left in the outage protection window, or 0 when not protected. */
+    fun outageHoldRemainingMs(
+        outageStartedAt: Long,
+        now: Long,
+    ): Long {
+        if (outageStartedAt <= 0L) return 0L
+        return (outageStartedAt + OUTAGE_HOLD_MS - now).coerceAtLeast(0L)
     }
 
     /** Delay before the next probe for the selected guardian mode. */

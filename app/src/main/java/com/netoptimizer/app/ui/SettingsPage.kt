@@ -75,6 +75,7 @@ internal fun SettingsPage(
     val targetSavedMessage = stringResource(R.string.toast_target_saved)
     val extraTargetsLimitMessage = stringResource(R.string.extra_targets_limit)
     val targetAddedMessage = stringResource(R.string.toast_target_added)
+    val targetAlreadyAddedMessage = stringResource(R.string.toast_target_already_added)
     val exportFilename = stringResource(R.string.settings_export_filename)
     val historyClearedMessage = stringResource(R.string.toast_history_cleared)
 
@@ -440,9 +441,17 @@ internal fun SettingsPage(
                 OutlinedButton(
                     onClick = {
                         val normalised = normaliseHttpsUrl(extraInput)
-                        val hasRoom = extraTargets.size < PingerMath.MAX_TARGETS
+                        val hasRoom = extraTargets.size < PingerMath.maxExtraTargets(multiTarget)
                         if (normalised == null) {
                             extraError = true
+                        } else if (normalised == target || normalised in extraTargets) {
+                            extraError = false
+                            Toast
+                                .makeText(
+                                    context,
+                                    targetAlreadyAddedMessage,
+                                    Toast.LENGTH_SHORT,
+                                ).show()
                         } else if (!hasRoom) {
                             Toast
                                 .makeText(
@@ -453,9 +462,7 @@ internal fun SettingsPage(
                         } else {
                             extraInput = ""
                             extraError = false
-                            if (normalised != target && normalised !in extraTargets) {
-                                saveExtraTargets(extraTargets + normalised)
-                            }
+                            saveExtraTargets(extraTargets + normalised)
                             Toast
                                 .makeText(
                                     context,
@@ -674,6 +681,7 @@ internal fun SettingsPage(
                 R.string.behavior_5,
                 R.string.behavior_6,
                 R.string.behavior_7,
+                R.string.behavior_8,
             ).forEach { label ->
                 Text(
                     text = stringResource(label),

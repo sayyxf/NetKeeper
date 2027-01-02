@@ -51,11 +51,13 @@ class NetKeeperWidgetProvider : AppWidgetProvider() {
         ) {
             val prefs = context.getSharedPreferences(NetworkGuardianService.PREFS, Context.MODE_PRIVATE)
             val active = isActive(context)
+            val rawStatus = prefs.getString(NetworkGuardianService.KEY_LAST_STATUS, "READY") ?: "READY"
+            val outage = active && rawStatus == "OUTAGE"
             val status =
-                if (!active) {
-                    context.getString(R.string.widget_idle)
-                } else {
-                    prefs.getString(NetworkGuardianService.KEY_LAST_STATUS, "READY") ?: "READY"
+                when {
+                    !active -> context.getString(R.string.widget_idle)
+                    outage -> context.getString(R.string.widget_status_outage)
+                    else -> rawStatus
                 }
             val latency = prefs.getString(NetworkGuardianService.KEY_LAST_LATENCY, "") ?: ""
             val score = prefs.getInt(NetworkGuardianService.KEY_SCORE, 0)
@@ -63,6 +65,7 @@ class NetKeeperWidgetProvider : AppWidgetProvider() {
             val detail =
                 when {
                     !active -> context.getString(R.string.widget_tap_start)
+                    outage -> context.getString(R.string.widget_outage_protected)
                     total == 0 -> context.getString(R.string.widget_waiting)
                     else ->
                         context.getString(

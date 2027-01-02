@@ -12,7 +12,7 @@ body:
     attributes:
       label: NetKeeper version
       description: Settings → Check for updates shows the latest version, or check the APK filename.
-      placeholder: "2.3.0-premium"
+      placeholder: "2.4.0-premium"
     validations:
       required: true
   - type: input

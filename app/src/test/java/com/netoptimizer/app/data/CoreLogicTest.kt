@@ -37,6 +37,21 @@ class CoreLogicTest {
     }
 
     @Test
+    fun logParser_outageAndResumeEventsAreEvents() {
+        assertEquals(LogCategory.EVENTS, LogParser.parse("01-02 14:05:31  [OUTAGE]  Network lost").category)
+        assertEquals(LogCategory.EVENTS, LogParser.parse("01-02 14:05:31  [RECOVERED]  Network restored").category)
+        assertEquals(LogCategory.EVENTS, LogParser.parse("01-02 14:05:31  [RESUME]  Service restarted").category)
+        assertTrue(
+            LogParser
+                .filter(
+                    "01-02 14:05:31  [OUTAGE]  Network lost\n01-02 14:05:32  [RECOVERED]  back\n",
+                    "",
+                    LogCategory.EVENTS,
+                ).size == 2,
+        )
+    }
+
+    @Test
     fun sessionHistory_roundTripAndLimit() {
         val first = SessionSummary(1000L, 60L, 10, 9, 10, 42, 88)
         val second = SessionSummary(2000L, 120L, 20, 20, 0, 31, 100)

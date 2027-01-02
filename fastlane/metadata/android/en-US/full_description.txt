@@ -6,15 +6,16 @@ NetKeeper runs a user-started foreground service that periodically checks whethe
 
 Key features:
 • One-tap Keep-Alive with a Quick Settings tile, home screen widget and app shortcuts
+• Outage guard protects your session through multi-minute network drops and resumes automatically
 • Live network dashboard: status, latency, loss, jitter, quality score, target, request method and response bytes
-• Latency trend sparkline and friendly network mascot
+• Latency trend sparkline and expressive network mascot with 7 moods
 • DNS / TCP / TLS / TTFB latency breakdown
 • Adaptive, Radio warm, Gaming and Power saver guardian modes with multi-target fallback
 • Presets for Google, Cloudflare, Dialog, SLT-MOBITEL, Hutch, Fast.com, Microsoft and Apple, plus custom HTTPS targets (add, remove and reorder)
 • Captive portal detection for Wi-Fi sign-in pages
 • Real-time connection logs with search, category filters, Share, Copy and file export
 • Session history with CSV export
-• Optional instability alerts with sound & vibration control
+• Optional instability and outage alerts with sound & vibration control
 • Tamil and English interface with an in-app language selector
 • Optional AMOLED pure-black theme
 • Settings export/import to a local file

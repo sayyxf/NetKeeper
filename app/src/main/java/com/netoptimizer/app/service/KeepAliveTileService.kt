@@ -47,9 +47,20 @@ class KeepAliveTileService : TileService() {
 
     private fun updateTile(active: Boolean) {
         val tile = qsTile ?: return
+        val prefs = getSharedPreferences(NetworkGuardianService.PREFS, Context.MODE_PRIVATE)
+        val outage =
+            active &&
+                prefs.getString(NetworkGuardianService.KEY_LAST_STATUS, "") == PingerMath.STATUS_OUTAGE
         tile.state = if (active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         tile.label = getString(R.string.tile_label)
-        tile.contentDescription = getString(if (active) R.string.tile_state_on else R.string.tile_state_off)
+        tile.contentDescription =
+            getString(
+                when {
+                    outage -> R.string.tile_state_outage
+                    active -> R.string.tile_state_on
+                    else -> R.string.tile_state_off
+                },
+            )
         tile.icon = Icon.createWithResource(this, R.drawable.ic_s_monogram)
         tile.updateTile()
     }

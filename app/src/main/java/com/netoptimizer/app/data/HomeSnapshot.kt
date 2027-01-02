@@ -28,6 +28,9 @@ data class HomeSnapshot(
     val ttfbMs: Int,
     val targetResults: List<TargetResult>,
     val recentSessions: List<SessionSummary>,
+    val outageStartedAt: Long = 0L,
+    val lastOutageMs: Long = 0L,
+    val outageCount: Int = 0,
 )
 
 fun parseLatencySamples(raw: String): List<Long> =
@@ -71,4 +74,7 @@ fun readHomeSnapshot(prefs: SharedPreferences): HomeSnapshot =
                 .decode(
                     prefs.getString(NetworkGuardianService.KEY_SESSION_HISTORY, "") ?: "",
                 ).take(5),
+        outageStartedAt = prefs.getLong(NetworkGuardianService.KEY_OUTAGE_STARTED_AT, 0L),
+        lastOutageMs = prefs.getLong(NetworkGuardianService.KEY_LAST_OUTAGE_MS, 0L),
+        outageCount = prefs.getInt(NetworkGuardianService.KEY_OUTAGE_COUNT, 0),
     )

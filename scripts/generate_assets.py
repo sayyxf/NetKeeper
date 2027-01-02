@@ -69,6 +69,262 @@ def rounded(draw: ImageDraw.ImageDraw, box: tuple[int, int, int, int], radius: i
     draw.rounded_rectangle(box, radius=radius, fill=fill, outline=outline, width=width)
 
 
+def mix(c1: tuple[int, int, int], c2: tuple[int, int, int], t: float) -> tuple[int, int, int]:
+    return tuple(int(round(c1[i] + (c2[i] - c1[i]) * t)) for i in range(3))
+
+
+MASCOT_COLORS = {
+    "ready": (125, 231, 255),
+    "happy": (101, 230, 176),
+    "calm": (111, 216, 240),
+    "tired": (255, 209, 102),
+    "worried": (255, 180, 92),
+    "determined": (255, 159, 90),
+    "protected": (255, 168, 92),
+}
+
+
+def star_points(cx: float, cy: float, radius: float) -> list[tuple[float, float]]:
+    inner = radius * 0.28
+    return [
+        (cx, cy - radius),
+        (cx + inner, cy - inner),
+        (cx + radius, cy),
+        (cx + inner, cy + inner),
+        (cx, cy + radius),
+        (cx - inner, cy + inner),
+        (cx - radius, cy),
+        (cx - inner, cy - inner),
+    ]
+
+
+def mascot_layer(size: int, mood: str = "happy", pulse: float = 0.4, blink: float = 0.0, orbit: float = 0.0) -> Image.Image:
+    """Anti-aliased RGBA mascot matching the in-app Compose Canvas drawing."""
+    ss = 4
+    px = int(size * ss)
+    body = MASCOT_COLORS.get(mood, MASCOT_COLORS["happy"])
+    ink = (11, 21, 32)
+    accent = CYAN
+    layer = Image.new("RGBA", (px, px), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(layer)
+    u = px / 100.0
+    cx = cy = px / 2.0
+
+    def pt(x: float, y: float) -> tuple[float, float]:
+        return (cx + x * u, cy + y * u)
+
+    def box(x0: float, y0: float, x1: float, y1: float) -> list[float]:
+        return [cx + x0 * u, cy + y0 * u, cx + x1 * u, cy + y1 * u]
+
+    def rgba(c: tuple[int, int, int], a: int) -> tuple[int, int, int, int]:
+        return (c[0], c[1], c[2], a)
+
+    # Aura rings.
+    draw.ellipse(box(-47, -47, 47, 47), fill=rgba(body, 24))
+    draw.ellipse(box(-(39 + pulse * 2), -(39 + pulse * 2), 39 + pulse * 2, 39 + pulse * 2), fill=rgba(body, 46))
+    ring_color = accent if mood == "protected" else body
+    draw.ellipse(box(-(38 + pulse * 3), -(38 + pulse * 3), 38 + pulse * 3, 38 + pulse * 3), outline=rgba(ring_color, 95), width=max(2, int(1.8 * u)))
+
+    # Dashed rotating protection bubble.
+    if mood == "protected":
+        r = 45 * u
+        for step in range(24):
+            start = (orbit + step * 15) % 360
+            draw.arc([cx - r, cy - r, cx + r, cy + r], start=start, end=start + 8, fill=rgba(accent, 220), width=max(2, int(2.2 * u)))
+
+    # Orbiting relay dots for reconnect / protection.
+    if mood in ("determined", "protected"):
+        dot_color = accent if mood == "protected" else body
+        for offset in (0, 180):
+            angle = math.radians(orbit + offset)
+            dx = cx + math.cos(angle) * 43 * u
+            dy = cy + math.sin(angle) * 43 * u
+            rr = 3 * u
+            draw.ellipse([dx - rr, dy - rr, dx + rr, dy + rr], fill=rgba(dot_color, 235))
+            rr2 = 1.2 * u
+            draw.ellipse([dx - rr2, dy - rr2, dx + rr2, dy + rr2], fill=(255, 255, 255, 220))
+
+    # Headset pods.
+    pod = mix(body, (11, 21, 32), 0.28)
+    pod_light = mix(body, (255, 255, 255), 0.45)
+    for pod_x in (-34, 34):
+        draw.ellipse(box(pod_x - 7.5, 1 - 7.5, pod_x + 7.5, 1 + 7.5), fill=rgba(pod, 255))
+        draw.ellipse(box(pod_x - 3, 1 - 3, pod_x + 3, 1 + 3), fill=rgba(pod_light, 255))
+
+    # Antenna and signal arcs.
+    draw.line([pt(0, -29), pt(0, -40)], fill=rgba(mix(body, ink, 0.35), 255), width=max(2, int(3.2 * u)))
+    antenna_color = accent if mood == "protected" else body
+    if mood != "protected":
+        for radius in (9.5, 14.5):
+            r = radius * u
+            draw.arc(
+                [cx - r, cy - 43 * u - r, cx + r, cy - 43 * u + r],
+                start=-62,
+                end=-10,
+                fill=rgba(body, 130),
+                width=max(2, int(1.6 * u)),
+            )
+    glow_r = (9 + pulse * 2) * u
+    ax, ay = pt(0, -43)
+    draw.ellipse([ax - glow_r, ay - glow_r, ax + glow_r, ay + glow_r], fill=rgba(antenna_color, int(95 + pulse * 45)))
+    ball_r = 4.6 * u
+    draw.ellipse([ax - ball_r, ay - ball_r, ax + ball_r, ay + ball_r], fill=rgba(mix(antenna_color, (255, 255, 255), 0.35), 255))
+    hl_r = 1.5 * u
+    hx, hy = pt(-1.2, -44.3)
+    draw.ellipse([hx - hl_r, hy - hl_r, hx + hl_r, hy + hl_r], fill=(255, 255, 255, 195))
+
+    # Capsule body with vertical gradient and outline.
+    bx0, by0 = pt(-31, -32)
+    bx1, by1 = pt(31, 32)
+    bw = int(round(bx1 - bx0))
+    bh = int(round(by1 - by0))
+    body_mask = Image.new("L", (px, px), 0)
+    ImageDraw.Draw(body_mask).rounded_rectangle([bx0, by0, bx1, by1], radius=25 * u, fill=255)
+    grad = Image.new("RGBA", (px, px), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(grad)
+    top_color = mix(body, (255, 255, 255), 0.25)
+    for row in range(bh + 1):
+        t = row / max(1, bh)
+        color = mix(top_color, body, min(1.0, t * 2.2)) if t < 0.45 else mix(body, mix(body, ink, 0.35), (t - 0.45) / 0.55)
+        gd.line([(bx0, by0 + row), (bx1, by0 + row)], fill=rgba(color, 255))
+    layer.paste(grad, (0, 0), body_mask)
+    draw = ImageDraw.Draw(layer)
+    draw.rounded_rectangle([bx0, by0, bx1, by1], radius=25 * u, outline=rgba((7, 16, 24), 155), width=max(2, int(2.2 * u)))
+    # Soft lower inner shadow.
+    draw.rounded_rectangle(box(-27, 12, 27, 30), radius=15 * u, fill=rgba((11, 21, 32), 26))
+    # Rotated gloss highlight.
+    gloss = Image.new("RGBA", (px, px), (0, 0, 0, 0))
+    gdr = ImageDraw.Draw(gloss)
+    gx0, gy0 = pt(-23, -26)
+    gx1, gy1 = pt(-7, -19)
+    gdr.ellipse([gx0, gy0, gx1, gy1], fill=(255, 255, 255, 76))
+    gloss = gloss.rotate(20, resample=Image.BICUBIC, center=pt(-15, -22))
+    layer = Image.alpha_composite(layer, gloss)
+    draw = ImageDraw.Draw(layer)
+
+    # Cheeks.
+    for cheek_x in (-20, 20):
+        draw.ellipse(box(cheek_x - 5, 4, cheek_x + 5, 9.5), fill=rgba((255, 122, 154), 72))
+
+    # Eyebrows.
+    if mood == "worried":
+        draw.line([pt(-21, -15), pt(-8, -19)], fill=ink, width=max(2, int(2.4 * u)))
+        draw.line([pt(21, -15), pt(8, -19)], fill=ink, width=max(2, int(2.4 * u)))
+    elif mood == "determined":
+        draw.line([pt(-21, -20), pt(-8, -15)], fill=ink, width=max(2, int(2.4 * u)))
+        draw.line([pt(21, -20), pt(8, -15)], fill=ink, width=max(2, int(2.4 * u)))
+
+    # Eyes.
+    eye_height_factor = {"tired": 0.55, "worried": 1.12}.get(mood, 1.0)
+    open_eyes = mood != "protected"
+    if open_eyes:
+        eye_height_factor *= 1.0 - blink * 0.92
+    closed = (not open_eyes) or eye_height_factor < 0.22
+    if closed:
+        for ex in (-13, 13):
+            r = 6.5 * u
+            ey = -6 * u
+            draw.arc([cx + ex * u - r, cy + ey - r * 0.75, cx + ex * u + r, cy + ey + r * 0.85], start=0, end=180, fill=ink, width=max(2, int(2.6 * u)))
+    else:
+        eye_h = 17 * eye_height_factor
+        base_pupil = {"happy": 4.8, "worried": 3.4, "determined": 4.0}.get(mood, 4.2)
+        pupil_r = max(1.4, min(base_pupil, (eye_h - 2) * 0.44))
+        pupil_dy = {"tired": 1.2, "worried": 0.6}.get(mood, 0.0)
+        for ex in (-13, 13):
+            draw.ellipse(box(ex - 7, -6 - eye_h / 2, ex + 7, -6 + eye_h / 2), fill=(247, 251, 255, 255))
+            draw.ellipse(box(ex - 7, -6 - eye_h / 2, ex + 7, -6 + eye_h / 2), outline=rgba((7, 16, 24), 76), width=max(2, int(1.2 * u)))
+            if eye_h > 5.5:
+                pcx, pcy = pt(ex, -6 + pupil_dy)
+                pr = pupil_r * u
+                draw.ellipse([pcx - pr, pcy - pr, pcx + pr, pcy + pr], fill=ink)
+                hr = 1.35 * u
+                hx2, hy2 = pt(ex - 1.4, -6 + pupil_dy - 1.5)
+                draw.ellipse([hx2 - hr, hy2 - hr, hx2 + hr, hy2 + hr], fill=(255, 255, 255, 242))
+                if mood == "happy":
+                    sr = 0.7 * u
+                    sx, sy = pt(ex + 1.2, -6 + pupil_dy + 1.1)
+                    draw.ellipse([sx - sr, sy - sr, sx + sr, sy + sr], fill=(255, 255, 255, 204))
+            if mood == "tired":
+                lid_y = -6 - eye_h / 2 + 1.2
+                draw.line([pt(ex - 6.6, lid_y), pt(ex + 6.6, lid_y)], fill=rgba(ink, 165), width=max(2, int(2.2 * u)))
+
+    # Mouth.
+    stroke = max(2, int(2.8 * u))
+    if mood == "happy":
+        mouth_layer = Image.new("RGBA", (px, px), (0, 0, 0, 0))
+        md = ImageDraw.Draw(mouth_layer)
+        md.pieslice(box(-11, 7, 11, 23), start=0, end=180, fill=ink)
+        mask = Image.new("L", (px, px), 0)
+        ImageDraw.Draw(mask).pieslice(box(-11, 7, 11, 23), start=0, end=180, fill=255)
+        tongue = Image.new("RGBA", (px, px), (0, 0, 0, 0))
+        ImageDraw.Draw(tongue).ellipse(box(-6, 15, 6, 24), fill=rgba((255, 143, 163), 255))
+        mouth_layer = Image.alpha_composite(mouth_layer, Image.composite(tongue, Image.new("RGBA", (px, px), (0, 0, 0, 0)), mask))
+        layer = Image.alpha_composite(layer, mouth_layer)
+        draw = ImageDraw.Draw(layer)
+    elif mood in ("calm", "ready"):
+        draw.arc(box(-9, 8, 9, 21), start=20, end=160, fill=ink, width=stroke)
+    elif mood == "tired":
+        points = []
+        for i in range(25):
+            t = i / 24.0
+            x = -8 + 16 * t
+            y = 14 + 2.5 * math.sin((t - 0.5) * 2 * math.pi)
+            points.append(pt(x, y))
+        draw.line(points, fill=ink, width=max(2, int(2.6 * u)), joint="curve")
+    elif mood == "worried":
+        draw.arc(box(-8, 8, 8, 21), start=200, end=340, fill=ink, width=max(2, int(2.6 * u)))
+    elif mood == "determined":
+        draw.line([pt(-6, 15), pt(6, 15)], fill=ink, width=stroke)
+    elif mood == "protected":
+        draw.ellipse(box(-3.2, 11.5, 3.2, 18.5), fill=ink)
+
+    # Mood extras.
+    if mood == "happy":
+        for index, (sx, sy, radius) in enumerate([(-38, -30, 5.5), (39, -24, 4.2), (33, 27, 3.4)]):
+            alpha = int((205 + pulse * 45) * (1.0 if index == 0 else 0.85))
+            draw.polygon(star_points(*pt(sx, sy), radius * u), fill=(255, 255, 255, min(255, alpha)))
+    elif mood == "worried":
+        dx, dy = pt(27, -21 - pulse * 1.5)
+        drop = [
+            (dx, dy - 7 * u),
+            (dx + 4.8 * u, dy - 0.6 * u),
+            (dx + 3.4 * u, dy + 4.4 * u),
+            (dx, dy + 5 * u),
+            (dx - 3.4 * u, dy + 4.4 * u),
+            (dx - 4.8 * u, dy - 0.6 * u),
+        ]
+        draw.polygon(drop, fill=(154, 223, 255, 240))
+        hr = 1.2 * u
+        hx3, hy3 = pt(25.6, -19.5 - pulse * 1.5)
+        draw.ellipse([hx3 - hr, hy3 - hr, hx3 + hr, hy3 + hr], fill=(255, 255, 255, 205))
+    elif mood == "protected":
+        bx, by = 31, 24
+        shield = [
+            pt(bx, by - 8),
+            pt(bx + 7, by - 5),
+            pt(bx + 7, by + 1),
+            pt(bx + 4.5, by + 5.5),
+            pt(bx, by + 8),
+            pt(bx - 4.5, by + 5.5),
+            pt(bx - 7, by + 1),
+            pt(bx - 7, by - 5),
+        ]
+        draw.polygon(shield, fill=accent + (255,))
+        draw.line(shield + [shield[0]], fill=rgba((7, 16, 24), 140), width=max(2, int(1.4 * u)))
+        draw.line([pt(bx - 3.2, by), pt(bx - 0.8, by + 2.6), pt(bx + 3.8, by - 2.6)], fill=(7, 16, 24, 255), width=max(2, int(2 * u)), joint="curve")
+
+    layer = layer.resize((int(px / ss), int(px / ss)), Image.LANCZOS)
+    return layer
+
+
+def paste_mascot(image: Image.Image, center: tuple[int, int], size: int, mood: str = "happy", pulse: float = 0.4, blink: float = 0.0, orbit: float = 0.0) -> Image.Image:
+    sprite = mascot_layer(size, mood=mood, pulse=pulse, blink=blink, orbit=orbit)
+    dest = (int(center[0] - sprite.width / 2), int(center[1] - sprite.height / 2))
+    layer = Image.new("RGBA", image.size, (0, 0, 0, 0))
+    layer.paste(sprite, dest, sprite)
+    return Image.alpha_composite(image.convert("RGBA"), layer).convert("RGB")
+
+
 def text_size(draw: ImageDraw.ImageDraw, text: str, fnt) -> tuple[int, int]:
     box = draw.textbbox((0, 0), text, font=fnt)
     return box[2] - box[0], box[3] - box[1]
@@ -236,7 +492,7 @@ def render_banner(width: int, height: int, compact: bool = False) -> Image.Image
     sub_y = title_y + title_size + 18
     draw.text((left, sub_y), "Stay connected. Stay in control.", font=font(subtitle_size), fill=CYAN)
 
-    desc = "Private HTTPS reachability monitor with keep-alive, captive portal detection and session history."
+    desc = "Private HTTPS monitor with keep-alive, a 5-minute Outage guard, captive portal detection and session history."
     desc_font = font(24 if not compact else 19)
     y = sub_y + subtitle_size + 24
     for line in wrap_text(draw, desc, desc_font, int(width * (0.52 if not compact else 0.56))):
@@ -244,13 +500,13 @@ def render_banner(width: int, height: int, compact: bool = False) -> Image.Image
         y += int((24 if not compact else 19) * 1.45)
 
     chips = [
+        "5-min outage guard",
         "Tamil + English UI",
         "Captive portal detection",
-        "Quick Settings tile & widget",
-        "Session history + CSV",
+        "Widget · tile · alerts",
     ]
     if compact:
-        chips = ["Tamil + English UI", "Instability alerts", "Widget + tile + shortcuts"]
+        chips = ["5-min outage guard", "Tamil + English UI", "Widget + tile + alerts"]
     cx, cy = left, height - (150 if not compact else 118)
     for item in chips:
         fnt = font(21 if not compact else 18)
@@ -262,7 +518,7 @@ def render_banner(width: int, height: int, compact: bool = False) -> Image.Image
         draw.text((cx + 20, cy + 9), item, font=fnt, fill=MUTED)
         cx += w + 54
 
-    draw.text((left, height - (56 if not compact else 40)), "v2.3.0  ·  Open source (MIT)  ·  No ads, no trackers", font=font(20 if not compact else 16), fill=DIM)
+    draw.text((left, height - (56 if not compact else 40)), "v2.4.0  ·  Open source (MIT)  ·  No ads, no trackers", font=font(20 if not compact else 16), fill=DIM)
 
     if not compact:
         # stylised floating dashboard card on the right
@@ -274,7 +530,7 @@ def render_banner(width: int, height: int, compact: bool = False) -> Image.Image
         pd.ellipse([px + 34, py + 34, px + 76, py + 76], outline=CYAN + (255,), width=4)
         pd.text((px + 92, py + 40), "NETKEEPER", font=font(24), fill=TEXT + (255,))
         pd.text((px + 34, py + 104), "CONNECTED", font=font(36), fill=TEXT + (255,))
-        pd.text((px + 34, py + 152), "Wi-Fi · Validated · score 96", font=font(20), fill=MUTED + (255,))
+        pd.text((px + 34, py + 152), "Outage guard armed · score 96", font=font(20), fill=MUTED + (255,))
         pd.text((px + 34, py + 200), "42 ms", font=font(66), fill=CYAN + (255,))
         pd.text((px + 34, py + 300), "LATENCY TREND", font=font(18), fill=DIM + (255,))
         points = [(px + 34 + i * 15, py + 404 - int(v)) for i, v in enumerate([8, 18, 12, 26, 20, 34, 28, 40, 30, 46, 38, 52, 44, 58, 50, 62, 54, 66, 58, 64])]
@@ -283,6 +539,7 @@ def render_banner(width: int, height: int, compact: bool = False) -> Image.Image
             x = points[i][0]
             pd.ellipse([x - 3, py + 418, x + 3, py + 424], fill=(40, 80, 100, 255))
         image = Image.alpha_composite(image.convert("RGBA"), panel).convert("RGB")
+        image = paste_mascot(image, (px + cw - 68, py + 64), 112, mood="happy", pulse=0.55)
 
     return image
 
@@ -318,17 +575,13 @@ def render_home() -> Image.Image:
     draw.text((64, 262), "Stay in control.", font=font(56), fill=TEXT, stroke_width=1, stroke_fill=TEXT)
 
     # mascot
-    my = 360
-    draw.ellipse([64, my, 184, my + 120], fill=(16, 44, 42))
-    draw.ellipse([94, my + 20, 154, my + 80], fill=GREEN)
-    draw.ellipse([110, my + 40, 122, my + 54], fill=(255, 255, 255))
-    draw.ellipse([132, my + 40, 144, my + 54], fill=(255, 255, 255))
-    draw.arc([108, my + 48, 140, my + 74], start=15, end=165, fill=(8, 20, 26), width=4)
-    draw.text((210, my + 14), "Network is feeling great", font=font(34), fill=TEXT)
-    draw.text((210, my + 62), "Low jitter · healthy reachability", font=font(24), fill=MUTED)
+    image = paste_mascot(image, (160, 416), 192, mood="happy", pulse=0.55)
+    draw = ImageDraw.Draw(image)
+    draw.text((280, 374), "Network is feeling great", font=font(35), fill=TEXT, stroke_width=1, stroke_fill=TEXT)
+    draw.text((280, 428), "Low jitter · healthy reachability", font=font(24), fill=MUTED)
 
     # keep-alive card
-    top = 520
+    top = 538
     card(draw, (64, top, 1016, top + 190), 40)
     draw.rounded_rectangle([100, top + 44, 204, top + 148], radius=30, fill=(24, 62, 84), outline=CYAN, width=2)
     draw.ellipse([132, top + 76, 172, top + 116], fill=CYAN)
@@ -337,31 +590,32 @@ def render_home() -> Image.Image:
     toggles(draw, 868, top + 72, on=True)
 
     # current session card
-    sy = 744
-    card(draw, (64, sy, 1016, sy + 720), 40)
+    sy = 752
+    card(draw, (64, sy, 1016, sy + 712), 40)
     draw.text((100, sy + 34), "CURRENT SESSION", font=font(23), fill=CYAN)
     right = "HTTP REACHABILITY"
     rw, _ = text_size(draw, right, font(20))
     draw.text((976 - rw, sy + 36), right, font=font(20), fill=DIM)
-    draw.text((100, sy + 84), "CONNECTED", font=font(46), fill=TEXT, stroke_width=1, stroke_fill=TEXT)
-    draw.text((100, sy + 150), "Wi-Fi · Validated · Quality score 96/100", font=font(25), fill=MUTED)
-    draw.text((100, sy + 190), "Monitoring for 12m 30s · Next probe in 0m 8s", font=font(21), fill=DIM)
+    draw.text((100, sy + 80), "CONNECTED", font=font(46), fill=GREEN, stroke_width=1, stroke_fill=GREEN)
+    draw.text((100, sy + 138), "Last outage recovered in 2m 10s · session kept", font=font(20), fill=ORANGE)
+    draw.text((100, sy + 174), "Wi-Fi · Validated · Quality score 96/100", font=font(25), fill=MUTED)
+    draw.text((100, sy + 212), "Monitoring for 12m 30s · Next probe in 0m 8s", font=font(21), fill=DIM)
 
     metrics = [("LATENCY", "42 ms"), ("LOSS", "0%"), ("JITTER", "3 ms")]
     for i, (label, value) in enumerate(metrics):
         mx = 100 + i * 300
-        draw.text((mx, sy + 248), label, font=font(19), fill=DIM)
-        draw.text((mx, sy + 276), value, font=font(38), fill=TEXT, stroke_width=1, stroke_fill=TEXT)
-    draw.text((100, sy + 340), "DNS 12 · TCP 18 · TLS 9 · TTFB 3 ms", font=font(21), fill=MUTED)
+        draw.text((mx, sy + 264), label, font=font(19), fill=DIM)
+        draw.text((mx, sy + 292), value, font=font(38), fill=TEXT, stroke_width=1, stroke_fill=TEXT)
+    draw.text((100, sy + 352), "DNS 12 · TCP 18 · TLS 9 · TTFB 3 ms", font=font(21), fill=MUTED)
 
-    draw.text((100, sy + 398), "LATENCY TREND · LAST 24 SAMPLES", font=font(19), fill=DIM)
-    chart = (100, sy + 434, 976, sy + 610)
+    draw.text((100, sy + 406), "LATENCY TREND · LAST 24 SAMPLES", font=font(19), fill=DIM)
+    chart = (100, sy + 442, 976, sy + 616)
     for gy in range(chart[1], chart[3] + 1, 44):
         draw.line([(chart[0], gy), (chart[2], gy)], fill=(31, 48, 64), width=1)
     values = [38, 46, 42, 55, 48, 60, 52, 47, 58, 63, 51, 44, 49, 56, 45, 41, 52, 48, 43, 39, 44, 42, 38, 42]
     draw_sparkline(draw, chart, values)
 
-    draw.text((100, sy + 632), "Primary target: REACHABLE · Session loss: 0% · HTTP timing is not ICMP ping.", font=font(20), fill=DIM)
+    draw.text((100, sy + 642), "Primary target: REACHABLE · Session loss: 0% · HTTP timing is not ICMP ping.", font=font(19), fill=DIM)
 
     # info cards row 1
     iy = 1490
@@ -571,12 +825,15 @@ def render_gif() -> list[Image.Image]:
         value = 42 + int(4 * math.sin(frame * 2 * math.pi / 16))
         draw.text((58, 216), f"{value} ms", font=font(68), fill=CYAN)
         pulse = (frame % 8) / 8.0
-        radius = int(14 + 26 * pulse)
-        draw.ellipse([380 - radius, 90 - radius, 380 + radius, 90 + radius], outline=GREEN, width=3)
-        draw.ellipse([369, 79, 391, 101], fill=GREEN)
+        radius = int(22 + 20 * pulse)
+        draw.ellipse([384 - radius, 104 - radius, 384 + radius, 104 + radius], outline=GREEN, width=3)
+        draw.ellipse([373, 93, 395, 115], fill=GREEN)
+        blink = 1.0 if frame in (9,) else 0.0
+        image = paste_mascot(image, (386, 100), 132, mood="happy", pulse=pulse, blink=blink)
+        draw = ImageDraw.Draw(image)
         values = [30 + 14 * math.sin((i + frame * 0.7) / 2.2) for i in range(20)]
         draw_sparkline(draw, (58, 336, size - 58, 420), values)
-        draw.text((58, 434), "v2.3.0 · illustrative animation", font=font(16), fill=DIM)
+        draw.text((58, 434), "v2.4.0 · illustrative animation", font=font(16), fill=DIM)
         frames.append(image)
     return frames
 

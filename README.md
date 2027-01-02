@@ -8,7 +8,7 @@
 
 A lightweight, privacy-friendly Android network keep-alive and HTTPS reachability monitor, built with Kotlin and Jetpack Compose (Material 3). NetKeeper runs a user-started foreground service that periodically checks whether your connection can actually reach the internet, then shows live latency, packet loss, jitter, response bytes and a 0–100 connection quality score with a latency trend graph.
 
-> **Current version:** `2.3.0-premium` (versionCode 230 on tagged builds) — see [CHANGELOG.md](CHANGELOG.md) for the full list of changes.
+> **Current version:** `2.4.0-premium` (versionCode 240 on tagged builds) — see [CHANGELOG.md](CHANGELOG.md) for the full list of changes.
 
 > HTTP timing is not ICMP ping. NetKeeper measures HTTPS reachability and application-level response time. It does not tunnel your traffic, does not bypass ISP throttling and does not guarantee lower latency.
 
@@ -21,18 +21,20 @@ A lightweight, privacy-friendly Android network keep-alive and HTTPS reachabilit
 ## Highlights
 
 - **One-tap Keep-Alive** – start and stop monitoring from Home, a notification action, a **Quick Settings tile**, a **home screen widget** or **app shortcuts** (Start / Stop / Logs).
-- **Live network dashboard** – status, latency, rolling loss, jitter, session loss, quality score, active target, request method, response bytes, sample count, monitoring duration, last-probe age and next-probe countdown.
+- **Outage guard (multi-minute drop protection)** – when your network suddenly drops, NetKeeper switches to `OUTAGE`, keeps the foreground service, wake lock, session counters and latency history alive for the whole outage, retries gently (5 s → 10 s → 20 s → 30 s) with an immediate probe when connectivity returns, logs `[OUTAGE]` / `[RECOVERED]` with the outage duration and auto-resumes without ever stopping the session. Home shows a 5-minute protection countdown (extended notice after that), the last recovered outage, and the alert/notification/widget/tile show the protected state.
+- **Sticky session restore** – if Android restarts the background service, persisted totals, successes, bytes, latency samples, rolling results and outage state are restored instead of wiped.
+- **Live network dashboard** – status, latency, rolling loss, jitter, session loss, quality score, active target, request method, response bytes, sample count, monitoring duration, last-probe age, next-probe countdown and outage protection info.
 - **Latency trend sparkline** – a compact Canvas graph of the last up to 30 latency samples on the Home screen.
 - **Latency breakdown** – DNS, TCP, TLS and TTFB phases recorded with an OkHttp event listener.
 - **Per-target checks** – individual reachability and latency for every probed target.
-- **Friendly network mascot** – changes colour and expression with connection health (great / steady / tired / needs attention / reconnecting), with a TalkBack description.
+- **Expressive network mascot** – redrawn vector Canvas character with glowing aura, antenna with signal arcs, headset pods, glossy gradient body, blinking eyes with highlights, eyebrows, cheeks and mood-specific mouths. Seven moods (happy / calm / ready / tired / worried / determined / protected) add sparkles, a sweat drop or a shield badge, with a TalkBack description.
 - **Captive portal detection** – redirects to another host or to HTTP are flagged as unreachable (probable Wi-Fi sign-in) instead of counting as a successful probe.
-- **Instability alerts** – optional throttled notification on UNSTABLE / RECOVERING, with separate ON/OFF and sound & vibration toggles.
-- **Real-time connection logs** – timestamped timeline of probes, network changes, portal and recovery events (max 300 lines on-device) with **search**, category **filters**, **Copy**, **Share**, **Export** (SAF) and **Clear**.
+- **Instability & outage alerts** – optional throttled notification on `UNSTABLE` / `RECOVERING` plus a dedicated outage alert when protection starts, with separate ON/OFF and sound & vibration toggles.
+- **Real-time connection logs** – timestamped timeline of probes, network changes, portal, outage/recovery and resume events (max 300 lines on-device) with **search**, category **filters**, **Copy**, **Share**, **Export** (SAF) and **Clear**.
 - **Session history** – duration, probes, average latency, loss % and quality score for the last 10 sessions, with **CSV export** and a dedicated History tab.
-- **Multiple targets & fallback** – Google connectivity check, Cloudflare trace and six regional/global presets, plus any number of custom HTTPS URLs (up to 6 targets total including fallback) that can be added, removed and reordered.
+- **Multiple targets & fallback** – Google connectivity check, Cloudflare trace and six regional/global presets, plus custom HTTPS URLs (up to 3 extra targets with multi-target fallback on, 5 without — 6 targets in total) that can be added, removed and reordered.
 - **Adaptive guardian modes** – Adaptive, Radio warm, Gaming and Power saver scheduling, with per-target jitter history.
-- **Reliability controls** – partial wake lock while monitoring, instant probe when a network becomes available, optional **Start on boot** (default OFF), notification and battery-optimisation shortcuts, **Reconnect now** and **Reset session**.
+- **Reliability controls** – partial wake lock while monitoring, instant probe on both network loss and availability, optional **Start on boot** (default OFF), notification and battery-optimisation shortcuts, **Reconnect now** and **Reset session**.
 - **Tamil & English UI** – full Tamil translation, Android 13+ per-app language support and an in-app language selector; optional **AMOLED pure-black** theme.
 - **Backup & update tools** – settings export/import to a plain-text file (auto-backup stays OFF) and **Check for updates** opening the latest GitHub release.
 - **Tiny data footprint** – `HEAD` requests by default, with a capped `GET` fallback (max 4 KB) only when a server rejects `HEAD`.
@@ -58,7 +60,7 @@ Illustrative mockups generated by [`scripts/generate_assets.py`](scripts/generat
 
 | Screen | What it shows |
 | --- | --- |
-| **Home** | Scrollable dashboard: brand header, mascot + status headline, Keep-Alive switch card, current session card (status, network kind/state, quality score, primary target status, session loss, captive portal warning, live timers, latency, rolling loss, jitter, DNS/TCP/TLS/TTFB breakdown, latency trend sparkline), Target/Method/Response bytes/Samples cards, per-target checks, recent sessions and a response-bytes note. |
+| **Home** | Scrollable dashboard: brand header, expressive mascot + status headline, Keep-Alive switch card, current session card (status label, outage guard protection countdown or last recovered outage, network kind/state, quality score, primary target status, session loss, captive portal warning, live timers, latency, rolling loss, jitter, DNS/TCP/TLS/TTFB breakdown, latency trend sparkline), Target/Method/Response bytes/Samples cards, per-target checks, recent sessions and a response-bytes note. |
 | **Logs** | Searchable connection log list (`MM-dd HH:mm:ss [TYPE] message`) with category filter chips (All / Probes / Network / Events), **Share**, **Copy**, **Export** (system file picker) and **Clear**. |
 | **History** | Summaries of the last 10 sessions (started time, duration, probes, average latency, loss %, score) with **Export CSV** and **Clear**. |
 | **Settings** | Wrapping interval chips; target presets + validated custom HTTPS URL field; additional targets list with add/remove/reorder; guardian mode chips; multi-target fallback; **Reliability** (notification status, system settings shortcuts, alert toggle, alert sound & vibration, opt-in start on boot); **Maintenance** (Reconnect now, Reset session, Check for updates); **Backup & data** (export/import settings, clear history); **Appearance & language** (System / English / தமிழ், pure-black theme) and the Behavior checklist. |
@@ -75,22 +77,30 @@ Tapping the Home switch calls `ContextCompat.startForegroundService()` with `Net
 
 1. Creates a low-importance notification channel (`NetKeeper monitoring`) and silence-capable alert channels (`NetKeeper alerts` / `NetKeeper silent alerts`), and shows an ongoing notification with **Reconnect** and **Stop** actions plus the latest status, network kind and target host.
 2. Acquires a partial wake lock (`NetKeeper:guardian`) so probes keep running while the screen is off, and releases it when monitoring stops or the service is destroyed.
-3. Writes a **heartbeat** timestamp (`last_heartbeat`) when it starts and after every probe.
-4. Registers a default `ConnectivityManager.NetworkCallback` to track transport type (Wi-Fi, Mobile data, Ethernet, VPN, Other) and validated state. When a network becomes available, the probe loop is woken immediately instead of waiting for the next scheduled delay.
+3. Writes a **heartbeat** timestamp (`last_heartbeat`) when it starts, after every probe, and every 10 s while waiting between probes.
+4. Registers a default `ConnectivityManager.NetworkCallback` that persists transport type (Wi-Fi, Mobile data, Ethernet, VPN, Other) and validated state immediately. Stale `onLost` events for a network already replaced by a handover (Wi-Fi ↔ mobile) are ignored, and both loss and availability wake the probe loop immediately instead of waiting for the next scheduled delay. The initial state is read from `ConnectivityManager.activeNetwork` on service creation.
 5. Runs a coroutine loop on `Dispatchers.IO`:
-   - probes the target list,
+   - probes the target list (only the first two targets while offline or after three consecutive failures, to fail fast),
    - updates rolling loss (last 20 probes), session loss, per-target jitter (last 30 latency samples for the responding target), quality score, status and the latency trend samples,
    - writes the snapshot to `SharedPreferences` (`pinger_preferences`),
-   - prepends a log line naming the method and the responding target,
-   - sends a throttled instability alert (max once per 2 minutes per episode) when the state becomes `UNSTABLE` or `RECOVERING`, if enabled,
+   - prepends a log line naming the method and the responding target or event,
+   - sends a throttled instability alert (max once per 2 minutes per episode) when the state becomes `UNSTABLE` or `RECOVERING`, and escalates once to the outage-specific alert when protection starts, if enabled,
    - updates the notification, widget and Quick Settings tile,
    - waits for the next delay in ≤ 500 ms slices so a network change can interrupt it.
 
-Stopping, resetting or destroying the session records a `SessionSummary` (start time, duration, probes, average latency, loss %, score) into the last-10 session history. A **Reconnect now** notification action, a **Start** shortcut, the Quick Settings tile, the widget or (optionally, default OFF) `BootReceiver` after reboot can start/restart monitoring as well.
+### Outage guard and sticky session restore
 
-Turning the switch off (or pressing **Stop** in the notification) cancels the loop, clears `monitoring_enabled`, releases the wake lock and stops the foreground service. Destroying the service also clears the flag and releases the lock.
+- A failed probe while the default network is lost (`OUTAGE`) or on the third consecutive failure with a stale interface enters **Outage guard**: `status = OUTAGE`, `outage_started_at` is stored, an `[OUTAGE]` event is logged, and the session keeps running. NetKeeper never stops the session automatically during an outage.
+- While protected, probes back off gently: 5 s for the first retries, then 10 s, 20 s and 30 s (capped). A connectivity callback still triggers an immediate probe. Counters, bytes, latency samples, rolling results and session start time stay in place, and the foreground notification, alert, Home, widget and tile show the protected state.
+- A 5-minute protection window (`OUTAGE_HOLD_MS`) is displayed as a live countdown on Home and in the notification; if the drop lasts longer, the session is still preserved and an "extended outage" notice is shown.
+- When a probe succeeds, NetKeeper logs `[RECOVERED] … session preserved` with the outage duration, updates `last_outage_ms`, increments `outage_count` and resumes normal scheduling immediately.
+- If Android restarts the sticky service with a null intent, `startMonitoring(resume = true)` restores persisted session totals, successes, bytes, latency sum/count/samples, rolling results, consecutive failures, score, last latency and outage state, logs `[RESUME]`, and continues the same session. Explicit **Start** actions still begin a fresh session, and a null-intent restart when monitoring was explicitly disabled stops cleanly.
 
-The UI uses a single `SharedPreferences.OnSharedPreferenceChangeListener` to refresh instead of per-screen polling loops. A lightweight 2-second ticker only re-evaluates the heartbeat: the service is shown as **active** when `monitoring_enabled` is true and `last_heartbeat` is either absent (older installs) or no more than **75 seconds** old. Because the longest probe interval is 30 s, a dead service is detected within about 75–77 s and the Home switch falls back to OFF.
+Stopping or resetting the session records a `SessionSummary` (start time, duration, probes, average latency, loss %, score) into the last-10 session history. A **Reconnect now** notification action, a **Start** shortcut, the Quick Settings tile, the widget or (optionally, default OFF) `BootReceiver` after reboot can start/restart monitoring as well.
+
+Turning the switch off (or pressing **Stop** in the notification) cancels the loop, clears `monitoring_enabled`, releases the wake lock and stops the foreground service. Destroying the service keeps `monitoring_enabled` and persisted counters intact so Android can resume the session via `START_STICKY`, and releases the wake lock.
+
+The UI uses a single `SharedPreferences.OnSharedPreferenceChangeListener` to refresh instead of per-screen polling loops. A lightweight 2-second ticker only re-evaluates the heartbeat: the service is shown as **active** when `monitoring_enabled` is true and `last_heartbeat` is either absent (older installs) or no more than **120 seconds** old (`HEARTBEAT_STALE_MS`; the heartbeat is refreshed every 10 s while idle). If the service is truly dead, the Home switch falls back to OFF after the stale threshold.
 
 ### Probe behaviour
 
@@ -100,7 +110,7 @@ The UI uses a single `SharedPreferences.OnSharedPreferenceChangeListener` to ref
 - If the server replies `405 Method Not Allowed` or `501 Not Implemented`, the probe retries with `GET`, sending `Range: bytes=0-1023` and `Accept-Encoding: identity`, and reads at most **4096 bytes**.
 - Any HTTP status in **200–399** counts as reachable **only when the final URL stays on the same host (ignoring a leading `www.`) and scheme**. A redirect to another host or to HTTP is treated as a probable **captive portal**: the probe is flagged `captivePortal`, counted as a failure (not reachable), shows a warning on Home and logs a `[PORTAL]` event. Network errors, timeouts and invalid URLs count as failures.
 - An OkHttp `EventListener` records DNS, TCP, TLS and TTFB timings for the latest probe.
-- With **Use multi-target fallback** enabled (default), the service probes your selected target, any additional custom targets, plus `connectivitycheck.gstatic.com/generate_204` and `cloudflare.com/cdn-cgi/trace`, de-duplicated and capped at **6 targets**. The first reachable result (in target order) is reported; the primary target's own reachability is shown as `REACHABLE` / `UNREACHABLE`. If every target fails, the first result is used. Disable the switch to probe only your selected and additional targets.
+- With **Use multi-target fallback** enabled (default), the service probes your selected target, up to 3 additional custom targets, plus `connectivitycheck.gstatic.com/generate_204` and `cloudflare.com/cdn-cgi/trace`, de-duplicated and capped at **6 targets**. The two fallback slots are always reserved, so extra URLs can never push them out. The first reachable result (in target order) is reported; the primary target's own reachability is shown as `REACHABLE` / `UNREACHABLE`. If every target fails, the first result is used. Disable the switch to probe only your selected and additional targets (up to 5 extras).
 
 ### Status values
 
@@ -109,8 +119,9 @@ The UI uses a single `SharedPreferences.OnSharedPreferenceChangeListener` to ref
 | `READY` | No probe has completed yet. |
 | `CONNECTED` | Reachable with a quality score of 60 or more. |
 | `DEGRADED` | Reachable, but the quality score is below 60. |
-| `UNSTABLE` | The latest probe failed. |
-| `RECOVERING` | Two or more consecutive probes failed; fast recovery checks are active. |
+| `UNSTABLE` | The latest probe failed while the default network still looks connected. |
+| `RECOVERING` | Two consecutive probes failed; fast recovery checks are active. |
+| `OUTAGE` | The default network was lost, or three consecutive probes failed on a stale interface. Outage guard keeps the session alive with gentle backoff; Home/notification/widget/tile show the protected state. |
 
 ### Quality score (0–100)
 
@@ -131,6 +142,7 @@ Only a successful probe earns points; a failed probe scores 0. The scoring, sche
 
 | Condition | Delay |
 | --- | --- |
+| State `OUTAGE` (network lost / 3+ failures) | 5 s for first retries, then 10 s, 20 s, 30 s (capped; network callback probes immediately) |
 | Last probe failed or score `< 55` | 5 s |
 | Mode `ADAPTIVE`, score `>= 90` | 30 s |
 | Mode `ADAPTIVE`, otherwise | Selected interval (5–60 s; default 15 s) |
@@ -163,11 +175,15 @@ Log lines look like (the timestamp includes the date, `MM-dd HH:mm:ss`):
 01-02 14:05:31  [CONNECTED]  HEAD https://connectivitycheck.gstatic.com/generate_204 · 42 ms · rolling loss 0% · jitter 3ms · score 100
 01-02 14:05:18  [NETWORK]  Wi-Fi available
 01-02 14:04:59  [RECOVERY]  Manual network revalidation started
+01-02 14:04:40  [OUTAGE]  Network lost — outage guard protecting session for 5m 0s
+01-02 14:04:10  [RESUME]  Service restarted — session preserved (42 probes kept)
 01-02 14:03:40  [STATS]  Session counters reset
 ```
 
-- `NETWORK` events are recorded when the default network becomes available or is lost.
+- `NETWORK` events are recorded when the default network becomes available, is lost (with the outage-guard note), or during handover.
 - `PORTAL` is recorded when a captive portal redirect is detected.
+- `OUTAGE` is recorded when Outage guard starts protecting a session; `RECOVERED` is recorded with the outage duration when the network returns.
+- `RESUME` is recorded when a sticky service restart restores the persisted session.
 - `RECOVERY` is recorded when **Reconnect now** is used (`ACTION_FORCE_RECONNECT`).
 - `STATS` is recorded when **Reset session** is used (`ACTION_RESET_STATS`).
 - Each probe line names the method and the target that produced the reported result.
@@ -178,8 +194,8 @@ Log lines look like (the timestamp includes the date, `MM-dd HH:mm:ss`):
 - Channel: `NetKeeper monitoring` (low importance). Alert channels: `NetKeeper alerts` (default importance, sound + vibration) and `NetKeeper silent alerts` (low importance, no sound/vibration), selected by Settings → Reliability → **Alert sound & vibration**.
 - Ongoing notification titled **NetKeeper**, subtext **Adaptive network guardian**, with the latest status line including network kind and target host (e.g. `CONNECTED · 42 ms · score 100 · Wi-Fi · example.com`), plus **Reconnect** and **Stop** actions.
 - The notification icon is the S monogram (`ic_s_monogram`).
-- **Widget:** `NetKeeperWidgetProvider` shows status, latency/score and a Start/Stop toggle; **Quick Settings tile:** `KeepAliveTileService` toggles monitoring; **app shortcuts:** Start monitoring, Stop monitoring and View logs (`res/xml/shortcuts.xml`).
-- **Instability alerts:** when state becomes `UNSTABLE` or `RECOVERING`, a throttled notification fires once per episode (max once per `ALERT_THROTTLE_MS = 120 s`) if **Instability alerts** is enabled. Tapping opens Logs.
+- **Widget:** `NetKeeperWidgetProvider` shows status, latency/score and a Start/Stop toggle, switching to an `OUTAGE` / "Session protected · waiting for network" display while Outage guard is active; **Quick Settings tile:** `KeepAliveTileService` toggles monitoring and its content description reports when Outage guard is active; **app shortcuts:** Start monitoring, Stop monitoring and View logs (`res/xml/shortcuts.xml`).
+- **Instability & outage alerts:** when state becomes `UNSTABLE` or `RECOVERING`, a throttled notification fires once per episode (max once per `ALERT_THROTTLE_MS = 120 s`) if **Instability alerts** is enabled. Entering `OUTAGE` escalates once to a dedicated "Network dropped — session protected" alert and ongoing notification text with the remaining protection time. Tapping opens Logs.
 - **Start on boot** (default OFF): when enabled and monitoring was on, `BootReceiver` restarts the foreground service after `BOOT_COMPLETED` or app update.
 - **Maintenance → Check for updates** opens `https://github.com/sayyxf/NetKeeper/releases/latest` in the browser.
 - Settings → **Reliability** shows whether notifications are enabled for NetKeeper and provides two buttons:
@@ -198,8 +214,8 @@ Log lines look like (the timestamp includes the date, `MM-dd HH:mm:ss`):
 
 ## Install
 
-1. Download the latest APK from the [**Releases**](../../releases/latest) page (`NetKeeper-v2.3.0-premium.apk`).
-2. **Coming from any earlier NetKeeper / SAYYXF PINGER build?** Uninstall the old app once. Older releases were debug-signed with a different key per CI run, so Android cannot update them in place. Starting with v2.3.0, releases are signed with the stable NetKeeper release key and future versions will update in place.
+1. Download the latest APK from the [**Releases**](../../releases/latest) page (`NetKeeper-v2.4.0-premium.apk`).
+2. **Updates:** v2.4.0 installs in place over v2.3.0 or any other release-signed build. **Coming from v2.2.0 or older (including original SAYYXF PINGER)?** Uninstall the old app once — those builds were debug-signed with a different key per CI run, so Android cannot update them in place.
 3. On your Android device (Android 8.0 / API 26 or newer), allow installation from the source you downloaded from, then open the APK.
 4. Launch **NetKeeper**, allow notifications on Android 13+ (needed for the ongoing status notification), and flip the switch on the Home screen.
 
@@ -207,14 +223,16 @@ Log lines look like (the timestamp includes the date, `MM-dd HH:mm:ss`):
 
 | Asset | Notes |
 | --- | --- |
-| `NetKeeper-v2.3.0-premium.apk` | Latest build (`v2.3.0`): R8-minified release build from GitHub Actions, **release-signed** with the NetKeeper release keystore. Version `2.3.0-premium`, versionCode `230`, app name **NetKeeper**. |
-| `NetKeeper-v2.3.0.aab` | Android App Bundle for Play Store upload (same version, signed with the release upload key). |
+| `NetKeeper-v2.4.0-premium.apk` | Latest build (`v2.4.0`): R8-minified release build from GitHub Actions, **release-signed** with the NetKeeper release keystore. Version `2.4.0-premium`, versionCode `240`, app name **NetKeeper**. |
+| `NetKeeper-v2.4.0.aab` | Android App Bundle for Play Store upload (same version, signed with the release upload key). |
+| `NetKeeper-v2.3.0-premium.apk` | [v2.3.0 release](../../releases/tag/v2.3.0) – release-signed. Version `2.3.0-premium`, versionCode `230`. |
+| `NetKeeper-v2.3.0.aab` | App Bundle from the v2.3.0 release. |
 | `NetKeeper-v2.2.0-premium.apk` | [v2.2.0 release](../../releases/tag/v2.2.0) – debug-signed. Version `2.2.0-premium` (versionCode 22). |
 | `NetKeeper-v2.1.0-premium.apk` | [v2.1.0 release](../../releases/tag/v2.1.0) – first release under the NetKeeper name. Version `2.1.0-premium` (versionCode 21), debug-signed. |
 | `SAYYXF-PINGER-v2.0.0-premium.apk` | [v2.0.0 release](../../releases/tag/v2.0.0) – the original APK as shared by the author under the old SAYYXF PINGER name. Built as a debug variant (`app_debug`), debug-signed and `android:debuggable="true"`, version `2.0.0-premium` (versionCode 20). |
 | `SAYYXF-PINGER-v2.0.0-premium-rebuilt-debug.apk` | [v2.0.0 release](../../releases/tag/v2.0.0) – rebuild of the old SAYYXF PINGER source, debug-signed. |
 
-**Release signing certificate (v2.3.0+):** SHA-256 `8A:F2:C6:EA:AF:2E:44:9C:6C:D8:2D:4B:39:DC:54:02:8C:36:8A:14:34:49:C2:13:1A:BB:50:3A:AA:E1:52:89`. Verify an APK with `apksigner verify --print-certs NetKeeper-v2.3.0-premium.apk`; the keystore itself is stored only in GitHub Actions secrets and never committed.
+**Release signing certificate (v2.3.0+):** SHA-256 `8A:F2:C6:EA:AF:2E:44:9C:6C:D8:2D:4B:39:DC:54:02:8C:36:8A:14:34:49:C2:13:1A:BB:50:3A:AA:E1:52:89`. Verify an APK with `apksigner verify --print-certs NetKeeper-v2.4.0-premium.apk`; the keystore itself is stored only in GitHub Actions secrets and never committed.
 
 ---
 
@@ -238,7 +256,7 @@ cd NetKeeper
 
 Output: `app/build/outputs/apk/debug/app-debug.apk`
 
-Tests cover `PingerMath` (quality score, probe delays, jitter, rolling/session loss), URL validation, settings backup format/validation, log parser/filter, session history CSV, formatting helpers, OkHttp probe behavior with MockWebServer + TLS (HEAD/GET fallback, timings, errors, captive portal), Robolectric localization/snapshot parsing, and a Compose UI test for the History screen; no device or emulator is required. CI also runs `lintDebug`.
+Tests cover `PingerMath` (quality score, probe delays, jitter, rolling/session loss, outage status/backoff/hold window, fallback-slot retention, session-resume decision), URL validation, settings backup format/validation, log parser/filter (including outage/recovery/resume events), session history CSV, formatting helpers, OkHttp probe behavior with MockWebServer + TLS (HEAD/GET fallback, timings, errors, captive portal), Robolectric localization/snapshot parsing (including outage fields), mascot mood/headline mapping, and Compose UI tests for the History screen and Home outage-protection state; no device or emulator is required. CI also runs `lintDebug`.
 
 ### Release APK/AAB with signing
 
@@ -272,7 +290,7 @@ Outputs: `app/build/outputs/apk/release/app-release.apk` and `app/build/outputs/
 
 ### Versioning
 
-The build derives `versionName` and `versionCode` from a git tag `vX.Y.Z` on a clean checkout (`X.Y.Z-premium`, versionCode `X*100 + Y*10 + Z`), falling back to the in-development version (`2.3.0-premium`, 230) on dirty working trees and `main` branch commits. `./gradlew :app:printVersion` prints the resolved values.
+The build derives `versionName` and `versionCode` from a git tag `vX.Y.Z` on a clean checkout (`X.Y.Z-premium`, versionCode `X*100 + Y*10 + Z`), falling back to the in-development version (`2.4.0-premium`, 240) on dirty working trees and `main` branch commits. `./gradlew :app:printVersion` prints the resolved values.
 
 ### GitHub Actions
 
@@ -322,8 +340,9 @@ See **[PRIVACY.md](PRIVACY.md)** for the full policy. In short:
 - **OEM battery optimisation** – some manufacturers aggressively stop background services even with a wake lock and foreground notification. Use Settings → Reliability → Battery optimisation if monitoring stops unexpectedly.
 - **Server behaviour** – some servers block `HEAD`, rate-limit automated probes or sit behind CDNs/captive portals, which can affect results. The `GET` fallback is capped at a few kilobytes, but actual traffic depends on the server and network.
 - **Response bytes are partial** – the counter includes only bytes read from `GET` fallback responses; `HEAD` response headers, TLS and connection overhead are not counted.
-- **Wake lock scope** – the partial wake lock keeps the CPU awake for probe scheduling, but the OS and OEM battery manager can still stop the service; the heartbeat indicator will then show monitoring as OFF within ~75 s.
-- **Older debug-signed APKs** – releases before v2.3.0 were debug-signed with a new key per CI run, so uninstall any older build once before installing v2.3.0. Releases from v2.3.0 onward share the stable release key and update in place.
+- **Wake lock scope** – the partial wake lock keeps the CPU awake for probe scheduling and Outage guard keeps the session protected while the service runs, but the OS, force-stop or aggressive OEM battery manager can still stop the service; the heartbeat indicator will then show monitoring as OFF after ~120 s. Use Settings → Reliability → Battery optimisation if monitoring stops unexpectedly.
+- **Outage guard scope** – Outage guard protects the session, counters and service through multi-minute network drops and resumes automatically; it cannot keep a connection that the OS itself has torn down, and a force-stop always ends the session. The 5-minute countdown is a protection display window — sessions are kept beyond it until you stop or reset them.
+- **Older debug-signed APKs** – releases before v2.3.0 were debug-signed with a new key per CI run, so uninstall any older build once before installing v2.4.0. Releases from v2.3.0 onward share the stable release key and update in place (v2.4.0 installs directly over v2.3.0).
 - **Tamil translations** – all UI strings are localized in `values-ta`, contributed on a best-effort basis; technical terms (DNS, TCP, TLS, HTTP, TTFB, Wi-Fi, etc.) remain in English.
 - **Captive portal heuristic** – a redirect to another host or HTTP is treated as a portal; unusual servers that intentionally redirect probes to a different host will be marked unreachable. Choose a direct HTTPS endpoint for those servers.
 - **Screenshots** – illustrative assets live in `docs/assets/`; capture real device screenshots with `./gradlew connectedDebugAndroidTest` or manually before Play Store submission.
@@ -356,7 +375,7 @@ NetKeeper/
 │       │   │   │   ├── PingerMath.kt              # Pure scoring/scheduling/targets/portal logic
 │       │   │   │   ├── KeepAliveTileService.kt    # Quick Settings tile
 │       │   │   │   └── BootReceiver.kt            # Opt-in start on boot
-│       │   │   ├── ui/                  # Components, HomePage, LogsPage, HistoryPage,
+│       │   │   ├── ui/                  # Components, Mascot, HomePage, LogsPage, HistoryPage,
 │       │   │   │   │                    # SettingsPage, theme/Theme.kt (dark + AMOLED)
 │       │   │   ├── util/                # UrlValidation, Format helpers
 │       │   │   └── widget/NetKeeperWidgetProvider.kt
@@ -371,8 +390,8 @@ NetKeeper/
 │           ├── UrlValidationTest.kt
 │           ├── RobolectricAndroidTest.kt
 │           ├── data/CoreLogicTest.kt
-│           ├── service/{PingerMathTest,PingerMathExtraTest,ProbeEngineTest}.kt
-│           ├── ui/HistoryPageComposeTest.kt
+│           ├── service/{PingerMathTest,PingerMathExtraTest,OutageGuardTest,ProbeEngineTest}.kt
+│           ├── ui/{HistoryPageComposeTest,HomePageOutageComposeTest,MascotTest}.kt
 │           └── util/FormatTest.kt
 ├── docs/                                # PLAY_STORE.md, FDROID.md, release notes, assets
 ├── fastlane/metadata/android/en-US/     # Store listings & changelogs (F-Droid/IzzyOnDroid/Play)
@@ -394,7 +413,7 @@ NetKeeper/
 | Key | Type | Meaning |
 | --- | --- | --- |
 | `monitoring_enabled` | Boolean | Whether the keep-alive service should be running. |
-| `last_heartbeat` | Long | Epoch millis of the last service start/probe; older than 75 s means the service is treated as stopped. |
+| `last_heartbeat` | Long | Epoch millis of the last service start/probe/idle tick; older than 120 s means the service is treated as stopped. |
 | `interval_seconds` | Int | Base interval for Adaptive mode (default 15). |
 | `target_url` | String | Selected HTTPS target. |
 | `guardian_mode` | String | `ADAPTIVE`, `RADIO_WARM`, `GAMING` or `POWER`. |
@@ -413,45 +432,51 @@ NetKeeper/
 | `captive_portal` | Boolean | Whether the latest probe flagged a probable captive portal. |
 | `target_results`, `dns_ms`, `tcp_ms`, `tls_ms`, `ttfb_ms` | String / Int | Latest per-target results and phase timings (`-1` when unavailable). |
 | `session_started_at`, `last_probe_at`, `next_probe_at` | Long | Epoch millis for live session timers on Home. |
+| `outage_started_at`, `last_outage_ms` | Long | Start of the active outage (0 when online) and duration of the last recovered outage. |
+| `outage_count` | Int | Number of recovered outages in the current session. |
+| `consecutive_failures`, `latency_sum_ms`, `latency_sample_count`, `rolling_results` | Int / Long / String | Persisted session continuity fields restored after a sticky service restart. |
 | `session_history` | String | Newline-separated `startedAt|duration|total|success|loss|avgLatency|score` rows (max 10). |
 
 ---
 
 ## தமிழ்
 
-**NetKeeper** (முன்பு **SAYYXF PINGER**) — உங்கள் இணைய இணைப்பு உயிர்ப்புடன் இருக்க உதவும், தனியுரிமைக்கு மரியாதை தரும் லேசான Android செயலி. Kotlin மற்றும் Jetpack Compose (Material 3) மூலம் உருவாக்கப்பட்டது. `2.1.0-premium` பதிப்பில் ஆப்ஸின் பெயர் SAYYXF PINGER-லிருந்து NetKeeper என மாற்றப்பட்டது; தற்போதைய பதிப்பு **`2.3.0-premium`** (tagged build versionCode 230).
+**NetKeeper** (முன்பு **SAYYXF PINGER**) — உங்கள் இணைய இணைப்பு உயிர்ப்புடன் இருக்க உதவும், தனியுரிமைக்கு மரியாதை தரும் லேசான Android செயலி. Kotlin மற்றும் Jetpack Compose (Material 3) மூலம் உருவாக்கப்பட்டது. `2.1.0-premium` பதிப்பில் ஆப்ஸின் பெயர் SAYYXF PINGER-லிருந்து NetKeeper என மாற்றப்பட்டது; தற்போதைய பதிப்பு **`2.4.0-premium`** (tagged build versionCode 240).
 
 ### முக்கிய அம்சங்கள்
 
 - **ஒரே ஒரு ஸ்விட்ச்** — Home திரையில் Keep-Alive ஸ்விட்சை ஆன் செய்தால் foreground சேவை தொடங்கி, HTTPS மூலம் இணைப்பை தொடர்ந்து சோதிக்கும். Quick Settings tile, home screen widget, app shortcuts (Start / Stop / Logs), notification-ல் **Reconnect** பட்டன் ஆகியவற்றிலும் இருந்து கட்டுப்படுத்தலாம்.
-- **நேரடி அளவீடுகள்** — Latency, rolling loss, jitter, session loss, target, HTTP method, response bytes, samples, 0–100 Quality Score, கண்காணிப்பு நேரம், அடுத்த சோதனை countdown, target-வாரியான முடிவுகள் மற்றும் DNS / TCP / TLS / TTFB breakdown.
+- **Outage Guard (பல நிமிட துண்டிப்பு பாதுகாப்பு)** — நெட்வொர்க் திடீரென விலகினால் NetKeeper `OUTAGE` நிலைக்கு மாறி, foreground சேவை, wake lock, அமர்வு கவுண்டர்கள் மற்றும் latency வரலாற்றை தொடர்ந்து பாதுகாக்கும். 5 விநாடி → 10 → 20 → 30 விநாடி என மெதுவாக மீண்டும் சோதித்து, நெட்வொர்க் திரும்பியதும் உடனே தொடரும்; `[OUTAGE]` / `[RECOVERED]` log உடன் துண்டிப்பு கால அளவு பதிவாகும். Home-ல் 5 நிமிட பாதுகாப்பு countdown (அதற்கு மேல் extended அறிவிப்பு), கடைசி துண்டிப்பு மீட்பு தகவல், alert/notification/widget/tile-ல் பாதுகாப்பு நிலை ஆகியவை காட்டப்படும். அமர்வு ஒருபோதும் தானாக நிறுத்தப்படாது.
+- **Sticky session restore** — Android சேவையை மறுதொடக்கம் செய்தாலும், சேமிக்கப்பட்ட totals, வெற்றிகள், bytes, latency samples, rolling results மற்றும் outage நிலை மீட்டெடுக்கப்படும்.
+- **நேரடி அளவீடுகள்** — Latency, rolling loss, jitter, session loss, target, HTTP method, response bytes, samples, 0–100 Quality Score, கண்காணிப்பு நேரம், அடுத்த சோதனை countdown, target-வாரியான முடிவுகள், outage பாதுகாப்பு தகவல் மற்றும் DNS / TCP / TLS / TTFB breakdown.
 - **Latency Trend Graph** — கடைசி 30 அளவீடுகளின் latency மாற்றத்தை Home திரையில் சிறிய graph ஆகக் காட்டும் (TalkBack description உடன்).
-- **Network Mascot** — இணைப்பு நிலைக்கு ஏற்ப முகம்/நிறம் மாறும் அனிமேஷன் கேரக்டர்; TalkBack விளக்கம் உண்டு.
+- **Expressive Network Mascot** — புதிதாக வரையப்பட்ட vector Canvas கேரக்டர்: ஒளிரும் aura, antenna + signal arcs, headset pods, gradient capsule உடல், கண் சிமிட்டும் தெளிவான கண்கள், புருவங்கள், கன்னங்கள், மனநிலைக்கு ஏற்ப வாய்; 7 மனநிலைகள் (happy / calm / ready / tired / worried / determined / protected) — sparkles, வியர்வைத் துளி அல்லது Outage Guard shield badge; TalkBack விளக்கம் உண்டு.
 - **Captive portal கண்டறிதல்** — வேறு host-க்கோ HTTP-க்கோ redirect ஆனால் captive portal எனக் குறிக்கப்பட்டு, வெற்றியாகக் கணக்கிடப்படாமல் `[PORTAL]` log உடன் எச்சரிக்கை காட்டப்படும்.
-- **நிலையற்ற தன்மை எச்சரிக்கைகள்** — `UNSTABLE` / `RECOVERING` ஆனால் notification (2 நிமிடத்திற்கு ஒருமுறை மட்டும்); ON/OFF மற்றும் ஒலி/அதிர்வு தனி toggle.
+- **நிலையற்ற தன்மை & outage எச்சரிக்கைகள்** — `UNSTABLE` / `RECOVERING` ஆனால் notification (2 நிமிடத்திற்கு ஒருமுறை மட்டும்); `OUTAGE` தொடங்கும்போது தனி "நெட்வொர்க் துண்டானது — அமர்வு பாதுகாப்பில்" எச்சரிக்கை; ON/OFF மற்றும் ஒலி/அதிர்வு தனி toggle.
 - **Logs** — தேதி + நேர முத்திரையுடன் (`MM-dd HH:mm:ss`) பதிவுகள்; தேடல், வகை வடிகட்டிகள் (அனைத்தும் / சோதனைகள் / நெட்வொர்க் / நிகழ்வுகள்), **Copy**, **Share**, **Export** (கோப்பாக) மற்றும் **Clear**. அதிகபட்சம் 300 வரிகள்.
 - **Session History** — கடைசி 10 அமர்வுகளின் காலம், சோதனைகள், சராசரி latency, இழப்பு %, மதிப்பெண்; தனி History திரை மற்றும் **CSV ஏற்றுமதி**.
-- **Targets** — Google, Cloudflare, Dialog, SLT-MOBITEL, Hutch, Fast.com, Microsoft, Apple ஆகிய presets; சரிபார்க்கப்பட்ட சொந்த HTTPS URL மற்றும் கூடுதல் target-களை சேர்/நீக்கு/வரிசைமாற்று (fallback உட்பட அதிகபட்சம் 6).
+- **Targets** — Google, Cloudflare, Dialog, SLT-MOBITEL, Hutch, Fast.com, Microsoft, Apple ஆகிய presets; சரிபார்க்கப்பட்ட சொந்த HTTPS URL மற்றும் கூடுதல் target-களை சேர்/நீக்கு/வரிசைமாற்று (multi-target fallback ஆன் ஆனால் கூடுதல் 3, ஆஃப் ஆனால் 5 — மொத்தம் அதிகபட்சம் 6; fallback இடங்கள் எப்போதும் ஒதுக்கப்படும்).
 - **Guardian modes** — Adaptive, Radio warm, Gaming, Power saver; multi-target fallback; target-வாரியான jitter.
-- **Reliability** — Screen off ஆனாலும் probes தொடர partial wake lock; network மாறினால் உடனே probe; notification/battery settings shortcuts; **Reconnect now**, **Reset session**, **Check for updates**; விருப்பமான **Start on boot** (இயல்பாக OFF).
+- **Reliability** — Screen off ஆனாலும் probes தொடர partial wake lock; நெட்வொர்க் விலகினாலும்/கிடைத்தாலும் உடனே probe; Wi-Fi ↔ mobile handover-ல் பழைய `onLost` புறக்கணிக்கப்படும்; notification/battery settings shortcuts; **Reconnect now**, **Reset session**, **Check for updates**; விருப்பமான **Start on boot** (இயல்பாக OFF).
 - **Backup & language** — அமைப்புகளை கோப்பாக ஏற்றுமதி/இறக்குமதி (auto-backup OFF); **தமிழ் / English / System** மொழி தேர்வு (உடனே மாறும், Android 13+ per-app language); விருப்பமான **AMOLED முழு கருப்பு theme**.
-- **Heartbeat கண்காணிப்பு** — சேவை திடீரென நின்றால் 75 விநாடிகளுக்குள் UI அதை OFF ஆகக் காட்டும்.
+- **Heartbeat கண்காணிப்பு** — சேவை தொடங்கும்போது, ஒவ்வொரு சோதனைக்குப் பிறகும், மற்றும் காத்திருக்கும்போது 10 விநாடிக்கு ஒருமுறையும் heartbeat புதுப்பிக்கப்படும்; சேவை உண்மையில் நின்றால் 120 விநாடிகளுக்குப் பிறகு UI அதை OFF ஆகக் காட்டும்.
 - **Adaptive launcher icon** — நவீன launchers-க்கு adaptive + themed (monochrome) icon.
 - **முழுமையான தனியுரிமை** — விளம்பரம் இல்லை, analytics இல்லை, கணக்கு இல்லை; எல்லா தரவும் சாதனத்திலேயே. விவரங்கள்: [PRIVACY.md](PRIVACY.md).
 
 ### எப்படி வேலை செய்கிறது?
 
-- சேவை தொடங்கும் போது ongoing notification காட்டும் (அதில் **Reconnect** மற்றும் **Stop** பட்டன்கள், network வகை மற்றும் target host உடன்). சேவை தொடங்கும்போதும் ஒவ்வொரு சோதனைக்குப் பிறகும் `last_heartbeat` நேரம் பதிவாகும்.
+- சேவை தொடங்கும் போது ongoing notification காட்டும் (அதில் **Reconnect** மற்றும் **Stop** பட்டன்கள், network வகை மற்றும் target host உடன்). சேவை தொடங்கும்போது, ஒவ்வொரு சோதனைக்குப் பிறகும், காத்திருக்கும்போது 10 விநாடிக்கு ஒருமுறையும் `last_heartbeat` பதிவாகும்.
 - ஒவ்வொரு சோதனையும் OkHttp மூலம் முதலில் `HEAD` request அனுப்பும்; சர்வர் `405` அல்லது `501` திருப்பினால் மட்டும் `GET` (அதிகபட்சம் 4 KB) முயற்சிக்கும். 200–399 HTTP நிலைகள் **அதே host/scheme-ல்** முடிந்தால் மட்டுமே வெற்றி; வேறு host/HTTP-க்கு redirect ஆனால் captive portal என flag ஆகி தோல்வி.
-- சோதனை தோல்வியடைந்தால் அல்லது score 55-க்கும் குறைவாக இருந்தால் அடுத்த சோதனை 5 விநாடிகளில்; Adaptive mode-ல் score 90-க்கு மேல் இருந்தால் 30 விநாடிகள் இடைவெளி.
-- **Status:** `READY` (இன்னும் சோதனை இல்லை), `CONNECTED` (score ≥ 60), `DEGRADED` (score < 60), `UNSTABLE` (கடைசி சோதனை தோல்வி), `RECOVERING` (தொடர்ச்சியாக 2+ தோல்விகள் — விரைவு சோதனைகள் நடக்கும்).
+- சோதனை தோல்வியடைந்தால் அல்லது score 55-க்கும் குறைவாக இருந்தால் அடுத்த சோதனை 5 விநாடிகளில்; Adaptive mode-ல் score 90-க்கு மேல் இருந்தால் 30 விநாடிகள் இடைவெளி. **Outage** நிலையில் 5 → 10 → 20 → 30 விநாடிகள் (அதிகபட்சம்) மெதுவான backoff; நெட்வொர்க் callback வந்தால் உடனே சோதனை.
+- **Outage Guard:** நெட்வொர்க் விலகியதும் (அல்லது தொடர்ச்சியாக 3 சோதனைகள் தோல்வி) `OUTAGE` நிலைக்கு மாறும்; 5 நிமிட பாதுகாப்பு countdown காட்டும், counters/service தொடர்ந்து இயங்கும், 5 நிமிடம் கடந்தாலும் அமர்வு பாதுகாக்கப்பட்டு extended அறிவிப்பு காட்டும்; நெட்வொர்க் திரும்பியதும் `[RECOVERED]` log உடன் தானாகத் தொடரும். சேவை மறுதொடக்கம் ஆனால் சேமித்த அமர்வு `[RESUME]` log உடன் மீட்டெடுக்கப்படும்.
+- **Status:** `READY` (இன்னும் சோதனை இல்லை), `CONNECTED` (score ≥ 60), `DEGRADED` (score < 60), `UNSTABLE` (கடைசி சோதனை தோல்வி), `RECOVERING` (தொடர்ச்சியாக 2 தோல்விகள் — விரைவு சோதனைகள் நடக்கும்), `OUTAGE` (நெட்வொர்க் இல்லை / 3+ தொடர் தோல்விகள் — Outage Guard அமர்வைப் பாதுகாக்கிறது).
 - **Quality Score:** Latency (அதிகபட்சம் 40) + Jitter (அதிகபட்சம் 30) + Loss (அதிகபட்சம் 30); தோல்வியடைந்த சோதனைக்கு 0.
 - **Response bytes:** `GET` fallback-ல் படிக்கப்பட்ட bytes மட்டுமே கணக்கிடப்படும்; `HEAD` headers மற்றும் connection overhead சேர்க்கப்படாது.
 
 ### நிறுவுதல்
 
-1. [Releases](../../releases/latest) பக்கத்திலிருந்து `NetKeeper-v2.3.0-premium.apk`-ஐ பதிவிறக்கவும் (Android 8.0 / API 26 அல்லது அதற்கு மேல் தேவை).
-2. பழைய **NetKeeper** அல்லது **SAYYXF PINGER** பதிப்பு (v2.3.0-க்கு முந்தைய, debug-signed) நிறுவியிருந்தால் முதலில் அதை ஒருமுறை uninstall செய்யவும். v2.3.0 முதல் releases நிலையான release key-ஆல் கையொப்பமிடப்படுவதால் அடுத்த பதிப்புகள் நேரடியாக update ஆகும்.
+1. [Releases](../../releases/latest) பக்கத்திலிருந்து `NetKeeper-v2.4.0-premium.apk`-ஐ பதிவிறக்கவும் (Android 8.0 / API 26 அல்லது அதற்கு மேல் தேவை).
+2. v2.3.0 அல்லது அதற்குப் பிந்தைய **NetKeeper** பதிப்பு இருந்தால் நேரடியாக update ஆகும் (அதே release key). v2.2.0 அல்லது அதற்கு முந்தைய பதிப்பு / பழைய **SAYYXF PINGER** (debug-signed) நிறுவியிருந்தால் முதலில் அதை ஒருமுறை uninstall செய்யவும்.
 3. APK-ஐ திறந்து நிறுவவும்; Android 13+ இல் notification அனுமதி வழங்கவும்.
 4. Home திரையில் உள்ள ஸ்விட்சை ஆன் செய்யவும். சேவை நின்றால் Settings → Reliability → Battery optimisation-ல் NetKeeper-ஐ விலக்கவும்.
 
@@ -477,7 +502,7 @@ cd NetKeeper
 
 - Package: `com.netoptimizer.app`
 - App name: **NetKeeper** (formerly SAYYXF PINGER)
-- Version: `2.3.0-premium` (versionCode 230 on tagged builds)
+- Version: `2.4.0-premium` (versionCode 240 on tagged builds)
 - Min SDK: 26 (Android 8.0) · Target SDK: 36 · Compile SDK: 37
 
 ## License

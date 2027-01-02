@@ -17,7 +17,7 @@ data class LogEntry(
         get() =
             when (type) {
                 "NETWORK" -> LogCategory.NETWORK
-                "RECOVERY", "STATS", "PORTAL" -> LogCategory.EVENTS
+                "RECOVERY", "STATS", "PORTAL", "OUTAGE", "RECOVERED", "RESUME" -> LogCategory.EVENTS
                 else -> LogCategory.PROBES
             }
 }

@@ -1,6 +1,6 @@
 # NetKeeper Privacy Policy
 
-**Effective date:** 2 January 2027 · **Applies to:** NetKeeper (`com.netoptimizer.app`), version 2.3.0-premium and newer sources in this repository.
+**Effective date:** 2 January 2027 · **Applies to:** NetKeeper (`com.netoptimizer.app`), version 2.4.0-premium and newer sources in this repository.
 
 NetKeeper is a local network keep-alive and HTTPS reachability monitor. It is designed to work without accounts, ads, analytics or tracking.
 

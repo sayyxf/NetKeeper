@@ -56,8 +56,6 @@ enum class Page {
     SETTINGS,
 }
 
-private const val HEARTBEAT_STALE_MS = 75_000L
-
 class MainActivity : ComponentActivity() {
     private var appliedLanguage: String = LocaleHelper.SYSTEM
 
@@ -227,7 +225,7 @@ private fun NetKeeperApp(
         remember(prefsVersion, now) {
             val flag = prefs.getBoolean(NetworkGuardianService.KEY_ENABLED, false)
             val heartbeat = prefs.getLong(NetworkGuardianService.KEY_HEARTBEAT, 0L)
-            flag && (heartbeat == 0L || now - heartbeat <= HEARTBEAT_STALE_MS)
+            flag && (heartbeat == 0L || now - heartbeat <= NetworkGuardianService.HEARTBEAT_STALE_MS)
         }
 
     val navContainer = MaterialTheme.colorScheme.surfaceVariant

@@ -77,6 +77,9 @@ class RobolectricAndroidTest {
             .putBoolean(NetworkGuardianService.KEY_CAPTIVE_PORTAL, true)
             .putString(NetworkGuardianService.KEY_LATENCY_SAMPLES, "10,20,30")
             .putString(NetworkGuardianService.KEY_TARGET_RESULTS, TargetResults.encode(results))
+            .putLong(NetworkGuardianService.KEY_OUTAGE_STARTED_AT, 1_000L)
+            .putLong(NetworkGuardianService.KEY_LAST_OUTAGE_MS, 180_000L)
+            .putInt(NetworkGuardianService.KEY_OUTAGE_COUNT, 2)
             .putString(
                 NetworkGuardianService.KEY_SESSION_HISTORY,
                 SessionHistory.add("", summary),
@@ -91,6 +94,9 @@ class RobolectricAndroidTest {
         assertEquals(listOf(10L, 20L, 30L), snapshot.latencySamples)
         assertEquals(results, snapshot.targetResults)
         assertEquals(listOf(summary), snapshot.recentSessions)
+        assertEquals(1_000L, snapshot.outageStartedAt)
+        assertEquals(180_000L, snapshot.lastOutageMs)
+        assertEquals(2, snapshot.outageCount)
     }
 
     @Test

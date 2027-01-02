@@ -6,6 +6,32 @@ versions use the app's `X.Y.Z-premium` versionName.
 
 ## [Unreleased]
 
+## [2.4.0] - 2027-01-02
+
+### Added
+- **Outage guard — multi-minute drop protection** – when the default network disappears, or three consecutive probes fail on a stale interface, the session enters `OUTAGE` protection. NetKeeper keeps the foreground service, partial wake lock, counters, latency history and outage timer alive; retries gently (5 s → 10 s → 20 s → 30 s, plus an immediate probe when connectivity returns); and logs `[OUTAGE]` and `[RECOVERED]` with the outage duration. The 5-minute protection window (and an extended notice after it) is shown on Home, while the alert, notification, widget and Quick Settings tile show the protected state. The session is never stopped automatically.
+- **Session restore after process restart** – if Android restarts the sticky foreground service with a null intent, persisted session counters (totals, successes, bytes, latency sum/count/samples, rolling results, consecutive failures, score, last latency and outage state) are restored with a `[RESUME]` log event instead of starting a fresh session.
+- **Expressive network mascot** (`ui/Mascot.kt`) – redrawn vector Canvas character with glowing aura, antenna with signal arcs, headset pods, gradient capsule body with gloss and outline, blinking eyes with highlights, eyebrows, cheeks, mood-specific mouths, sparkles, sweat drop and a shield badge with orbiting dots for Outage guard. Seven moods: happy, calm, ready, tired, worried, determined and protected.
+- New English and Tamil strings for status labels, outage protection countdown, last-outage summary, notification alerts, widget and tile.
+- New log event types `OUTAGE`, `RECOVERED` and `RESUME`, grouped under **Events**.
+- Tests for outage status/backoff/hold helpers, sticky-session resume decisions, fallback-slot retention, outage log categories, snapshot outage fields, mascot moods and the Compose Home outage state.
+
+### Changed
+- Heartbeat is refreshed every 10 s while waiting between probes (not only after probes); the stale threshold is now 120 s and shared by the UI, widget and tile.
+- Network callbacks persist state immediately, ignore stale `onLost` events from a network already replaced by a handover, and request an immediate probe after both loss and availability. Initial network state is read from `ConnectivityManager.activeNetwork` on service creation.
+- Multi-target fallback now always keeps its two fallback slots: extra targets are limited to 3 with fallback on and 5 without (6 targets in total), and duplicates show an "Already in the target list" toast.
+- While offline, only the first two targets are probed to fail fast and keep radio wakeups light.
+- Alert handling escalates once from `UNSTABLE` to an outage-specific alert without waiting for the 2-minute throttle.
+- README, release notes, fastlane metadata and generated store mockups updated for v2.4.0 with the upgraded mascot.
+
+### Fixed
+- Home could show monitoring as OFF during an idle wait or slow probe because the heartbeat was only written after probes.
+- A `START_STICKY` process restart wiped persisted session statistics and started a new session; it now restores the session (and stops cleanly if monitoring was explicitly disabled).
+- Wi-Fi ↔ mobile handover could be overwritten by a stale `onLost` event, leaving status stuck on Unknown or delaying recovery probes.
+- Adding more than 3 extra targets with multi-target fallback enabled silently dropped the Google/Cloudflare fallback targets.
+- Adding a duplicate custom target showed a "Target added" toast.
+- Widget and Quick Settings tile now show the `OUTAGE` protected state.
+
 ## [2.3.0] - 2027-01-02
 
 ### Added

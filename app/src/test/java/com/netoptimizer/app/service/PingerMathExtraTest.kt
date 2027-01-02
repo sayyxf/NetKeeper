@@ -34,6 +34,20 @@ class PingerMathExtraTest {
             )
         assertEquals(PingerMath.MAX_TARGETS, capped.size)
         assertEquals(primary, capped.first())
+        // Extras above the limit must never push the multi-target fallbacks out of the list.
+        assertTrue(capped.contains(NetworkGuardianService.DEFAULT_TARGET))
+        assertTrue(capped.contains(NetworkGuardianService.CLOUDFLARE_TARGET))
+        assertEquals(
+            listOf(
+                primary,
+                "https://extra1.example/a",
+                "https://extra2.example/a",
+                "https://extra3.example/a",
+                NetworkGuardianService.DEFAULT_TARGET,
+                NetworkGuardianService.CLOUDFLARE_TARGET,
+            ),
+            capped,
+        )
     }
 
     @Test

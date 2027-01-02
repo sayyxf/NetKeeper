@@ -45,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.netoptimizer.app.R
 import com.netoptimizer.app.data.HomeSnapshot
+import com.netoptimizer.app.service.PingerMath
 import com.netoptimizer.app.util.formatBytes
 import com.netoptimizer.app.util.formatDuration
 import com.netoptimizer.app.util.hostOf
@@ -80,6 +81,29 @@ internal fun HomePage(
     val headline = stringResource(mascotHeadlineRes(status, score))
     val subtitle = stringResource(mascotSubtitleRes(status, score))
     val mascotDescription = stringResource(R.string.cd_network_mascot, headline)
+    val statusText =
+        if (status == "READY") {
+            stringResource(R.string.session_no_data)
+        } else {
+            statusLabelRes(status)?.let { stringResource(it) } ?: status
+        }
+    val statusColor =
+        when (status) {
+            PingerMath.STATUS_OUTAGE -> WarnRed
+            PingerMath.STATUS_UNSTABLE,
+            PingerMath.STATUS_RECOVERING,
+            PingerMath.STATUS_DEGRADED,
+            -> WarnOrange
+            PingerMath.STATUS_CONNECTED -> GoodGreen
+            else -> Color.Unspecified
+        }
+    val outageActive = enabled && status == PingerMath.STATUS_OUTAGE
+    val outageRemainingMs =
+        if (outageActive) {
+            PingerMath.outageHoldRemainingMs(snapshot.outageStartedAt, now)
+        } else {
+            0L
+        }
 
     Column(
         modifier =
@@ -115,7 +139,7 @@ internal fun HomePage(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            NetworkMascot(status, score, mascotDescription)
+            NetworkMascot(status, score, total, mascotDescription)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -168,7 +192,11 @@ internal fun HomePage(
                     Text(
                         text =
                             stringResource(
-                                if (enabled) R.string.keepalive_active_sub else R.string.keepalive_inactive_sub,
+                                when {
+                                    !enabled -> R.string.keepalive_inactive_sub
+                                    outageActive -> R.string.keepalive_outage_sub
+                                    else -> R.string.keepalive_active_sub
+                                },
                             ),
                         style = MaterialTheme.typography.bodySmall,
                     )
@@ -195,11 +223,37 @@ internal fun HomePage(
                     )
                 }
                 Text(
-                    text = if (status == "READY") stringResource(R.string.session_no_data) else status,
-                    color = if (status == "UNSTABLE" || status == "RECOVERING") WarnOrange else Color.Unspecified,
+                    text = statusText,
+                    color = statusColor,
                     fontWeight = FontWeight.SemiBold,
                     style = MaterialTheme.typography.titleLarge,
                 )
+                if (outageActive) {
+                    Text(
+                        text =
+                            if (outageRemainingMs > 0L) {
+                                stringResource(
+                                    R.string.outage_guard_active,
+                                    formatDuration(outageRemainingMs / 1000L),
+                                )
+                            } else {
+                                stringResource(R.string.outage_guard_extended)
+                            },
+                        color = WarnOrange,
+                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                } else if (enabled && snapshot.lastOutageMs > 0L) {
+                    Text(
+                        text =
+                            stringResource(
+                                R.string.outage_last_recovered,
+                                formatDuration(snapshot.lastOutageMs / 1000L),
+                            ),
+                        color = TextMuted,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
                 Text(
                     text =
                         stringResource(

@@ -1,11 +1,5 @@
 package com.netoptimizer.app.ui
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
@@ -16,7 +10,6 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,11 +20,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -55,6 +45,7 @@ internal val Accent = Color(0xFF7DE7FF)
 internal val TextMuted = Color(0xFFAAB8C8)
 internal val GoodGreen = Color(0xFF9FE6B0)
 internal val WarnOrange = Color(0xFFFFB86B)
+internal val WarnRed = Color(0xFFFF8A80)
 
 @Composable
 internal fun GlassCard(content: @Composable ColumnScope.() -> Unit) {
@@ -216,114 +207,5 @@ internal fun LatencySparkline(
             color = lineColor,
             style = Stroke(width = 2.5f, cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
-    }
-}
-
-internal fun mascotHeadlineRes(
-    status: String,
-    score: Int,
-): Int =
-    when {
-        status == "RECOVERING" -> R.string.mascot_headline_recovering
-        status == "UNSTABLE" -> R.string.mascot_headline_unstable
-        status == "DEGRADED" -> R.string.mascot_headline_degraded
-        score >= 85 -> R.string.mascot_headline_great
-        score >= 60 -> R.string.mascot_headline_steady
-        else -> R.string.mascot_headline_ready
-    }
-
-internal fun mascotSubtitleRes(
-    status: String,
-    score: Int,
-): Int =
-    when {
-        status == "RECOVERING" -> R.string.mascot_subtitle_recovering
-        status == "UNSTABLE" -> R.string.mascot_subtitle_unstable
-        score >= 85 -> R.string.mascot_subtitle_great
-        else -> R.string.mascot_subtitle_watching
-    }
-
-@Composable
-internal fun NetworkMascot(
-    status: String,
-    score: Int,
-    contentDescription: String,
-) {
-    val transition = rememberInfiniteTransition(label = "mascot-breathe")
-    val bob by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 4f,
-        animationSpec =
-            infiniteRepeatable(
-                animation = tween(1200),
-                repeatMode = RepeatMode.Reverse,
-            ),
-        label = "mascot-bob",
-    )
-
-    val targetFaceColor =
-        when {
-            status == "RECOVERING" -> Color(0xFFFFA85C)
-            status == "UNSTABLE" || status == "DEGRADED" -> Color(0xFFFFD166)
-            score >= 80 -> Color(0xFF65E6B0)
-            else -> Accent
-        }
-    val faceColor by animateColorAsState(
-        targetValue = targetFaceColor,
-        label = "mascot-face",
-    )
-    val smile = status != "UNSTABLE" && status != "RECOVERING"
-
-    Canvas(
-        modifier =
-            Modifier
-                .size(96.dp)
-                .offset(y = bob.dp)
-                .semantics { this.contentDescription = contentDescription },
-    ) {
-        val cx = size.width / 2f
-        val cy = size.height / 2f
-        val minDim = size.minDimension
-
-        drawCircle(
-            color = faceColor.copy(alpha = 0.18f),
-            radius = minDim / 2f,
-            center = Offset(cx, cy),
-        )
-        drawCircle(
-            color = faceColor,
-            radius = 0.34f * minDim,
-            center = Offset(cx, cy),
-        )
-        drawCircle(
-            color = Color.White,
-            radius = minDim * 0.055f,
-            center = Offset(cx - 12f, cy - 6f),
-        )
-        drawCircle(
-            color = Color.White,
-            radius = minDim * 0.055f,
-            center = Offset(cx + 12f, cy - 6f),
-        )
-
-        if (smile) {
-            drawArc(
-                color = Color(0xFF0B1520),
-                startAngle = 15f,
-                sweepAngle = 150f,
-                useCenter = false,
-                topLeft = Offset(cx - 15f, cy + 1f),
-                size = Size(30f, 20f),
-                style = Stroke(width = 3f),
-            )
-        } else {
-            drawLine(
-                color = Color(0xFF0B1520),
-                start = Offset(cx - 12f, cy + 10f),
-                end = Offset(cx + 12f, cy + 10f),
-                strokeWidth = 3f,
-                cap = StrokeCap.Round,
-            )
-        }
     }
 }
