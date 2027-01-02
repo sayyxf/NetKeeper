@@ -9,7 +9,7 @@ This checklist covers everything needed to publish NetKeeper on Google Play. The
 | Android App Bundle (`.aab`) | `./gradlew bundleRelease` | Required for Play. Built and uploaded by CI as `NetKeeper-vX.Y.Z.aab`. |
 | Signed release APK | `./gradlew assembleRelease` | For GitHub releases / direct installs. Signed with the release keystore from GitHub Actions secrets. |
 | Target SDK | `targetSdk = 36` | Meets the Play target API requirement (Android 16). `compileSdk = 37`, `minSdk = 26`. |
-| Version | derived from git tag `vX.Y.Z` | `versionName = X.Y.Z-premium`, `versionCode = X*100 + Y*10 + Z` (e.g. 2.5.0 → 250). |
+| Version | derived from git tag `vX.Y.Z` | `versionName = X.Y.Z-premium`, `versionCode = X*100 + Y*10 + Z` (e.g. 2.6.0 → 260). |
 
 ### Play App Signing
 

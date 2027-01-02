@@ -27,6 +27,14 @@
     <string name="mascot_subtitle_degraded">மெதுவான அல்லது ஏற்ற இறக்கமான பதில்கள் கண்டறியப்பட்டன</string>
     <string name="mascot_subtitle_great">குறைந்த jitter · ஆரோக்கியமான இணைப்பு</string>
     <string name="mascot_subtitle_watching">அடாப்டிவ் கார்டியன் பாதையைக் கவனிக்கிறது</string>
+    <string name="cd_mascot_tap">மாஸ்காட்-ஐ தட்டி ஒரு க்யூட் ரியாக்ஷன் பாருங்கள்</string>
+    <string name="cd_shield_long_press">ஷீல்டு ஐகானை நீண்ட நேரம் அழுத்தினால் animation</string>
+    <string name="mascot_tap_1">ஹிஹி, அது கிசுகிசுப்பு!</string>
+    <string name="mascot_tap_2">கண் சிமிட்டல்! சிக்னல் சூப்பர்.</string>
+    <string name="mascot_tap_3">ஸ்பார்கிள் மோட்: ஆன்!</string>
+    <string name="mascot_easter_egg_title">Founder Mode திறந்தது</string>
+    <string name="mascot_easter_egg_message">Sayyaf-ஆல் ❤️ உடன் உருவாக்கப்பட்டது. NetKeeper மூலம் உங்கள் இணைப்பை உயிர்ப்புடன் வைத்ததற்கு நன்றி!</string>
+    <string name="mascot_easter_egg_ok">சூப்பர்!</string>
     <string name="keepalive_active">கீப்-அலைவ் செயலில்</string>
     <string name="keepalive_inactive">இணைக்கத் தயார்</string>
     <string name="keepalive_active_sub">பின்னணி சேவை கண்காணிக்கிறது</string>

@@ -11,7 +11,8 @@ Key features:
 • Outage guard protects your session through multi-minute network drops and resumes automatically
 • Live network dashboard: status, latency, loss, jitter, quality score, target, request method, response bytes and classified failure reasons (DNS, timeout, TLS, connect, HTTP, captive portal)
 • HTTPS or TCP-connect probe modes with 2 / 3.5 / 5 / 8-second timeouts
-• Latency trend sparkline and expressive network mascot with 7 moods
+• Latency trend sparkline and expressive network mascot with 7 moods, playful tap reactions and a hidden surprise
+• Long-press the Shield tab icon for a glow-and-wiggle animation
 • DNS / TCP / TLS / TTFB latency breakdown
 • Adaptive, Radio warm, Gaming and Power saver guardian modes with multi-target fallback
 • Presets for Google, Cloudflare, Dialog, SLT-MOBITEL, Hutch, Fast.com, Microsoft and Apple, plus custom HTTPS targets (add, remove and reorder)

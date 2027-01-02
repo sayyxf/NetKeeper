@@ -43,7 +43,7 @@ fun deriveVersion(): Pair<String, Int> {
     if (!isDirty) {
         parseTag(gitOutput("describe", "--tags", "--exact-match", "HEAD"))?.let { return it }
     }
-    return "2.5.0-premium" to 250
+    return "2.6.0-premium" to 260
 }
 
 val (appVersionName, appVersionCode) = deriveVersion()

@@ -6,6 +6,17 @@ versions use the app's `X.Y.Z-premium` versionName.
 
 ## [Unreleased]
 
+## [2.6.0] - 2027-01-02
+
+### Added
+- **Playful mascot reactions and a hidden Easter egg** – tap the network mascot on Home for three distinct cute reactions: a giggle with floating hearts, a cheeky wink and a starry sparkle, each with its own expression, body colour, caption and bounce animation. The fourth tap unlocks the hidden **Founder Mode** Easter egg, with a crown, confetti burst and thank-you message; dismissing it resets the sequence so the reactions can be replayed.
+- **Shield icon long-press animation** – long-pressing the Shield tab icon plays a short glow, pulse and wiggle animation in place (with a haptic tick). It is animation only: no navigation, message or Easter egg. A normal tap still opens the Shield page.
+- English and Tamil strings for the mascot reactions, Founder Mode message and accessibility labels.
+- Tests for the tap sequence and reaction mapping, the Compose flow through all three reactions and the Easter egg, and the Shield icon long-press animation-only path.
+
+### Changed
+- README, PRIVACY, Play Store/F-Droid guides, fastlane listing/changelog, generated store/social assets and release notes updated for v2.6.0.
+
 ## [2.5.0] - 2027-01-02
 
 ### Added

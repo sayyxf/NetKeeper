@@ -14,9 +14,15 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.rounded.History
@@ -24,6 +30,7 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -33,12 +40,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.netoptimizer.app.adblock.AdBlockController
 import com.netoptimizer.app.data.HealthStats
@@ -46,6 +62,7 @@ import com.netoptimizer.app.data.HomeSnapshot
 import com.netoptimizer.app.data.SessionHistory
 import com.netoptimizer.app.data.readHomeSnapshot
 import com.netoptimizer.app.service.NetworkGuardianService
+import com.netoptimizer.app.ui.Accent
 import com.netoptimizer.app.ui.HistoryPage
 import com.netoptimizer.app.ui.HomePage
 import com.netoptimizer.app.ui.LogsPage
@@ -280,6 +297,73 @@ private fun rememberPrefsVersion(prefs: SharedPreferences): Int {
     return version
 }
 
+internal const val SHIELD_NAV_ICON_TEST_TAG = "netkeeper_shield_nav_icon"
+
+/**
+ * Shield tab icon. A normal tap opens the Shield page, while a long press plays a short
+ * glow-and-wiggle animation in place (no message and no easter egg).
+ */
+@Composable
+internal fun ShieldNavIcon(onClick: () -> Unit) {
+    val haptics = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    var burst by remember { mutableIntStateOf(0) }
+    val progress = remember { Animatable(1f) }
+    val longPressLabel = stringResource(R.string.cd_shield_long_press)
+    LaunchedEffect(burst) {
+        if (burst > 0) {
+            progress.snapTo(0f)
+            progress.animateTo(1f, tween(durationMillis = 780, easing = LinearEasing))
+        }
+    }
+    val contentColor = LocalContentColor.current
+    val p = progress.value
+    val active = burst > 0 && p < 1f
+    val wave = if (active) kotlin.math.sin(p * Math.PI).toFloat() else 0f
+    val wiggle = if (active) kotlin.math.sin(p * 4.0 * Math.PI).toFloat() * (1f - p) else 0f
+    Box(
+        modifier =
+            Modifier
+                .size(32.dp)
+                .testTag(SHIELD_NAV_ICON_TEST_TAG)
+                .combinedClickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick,
+                    onLongClickLabel = longPressLabel,
+                    onLongClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        burst++
+                    },
+                ).drawBehind {
+                    if (wave > 0f) {
+                        drawCircle(
+                            color = Accent.copy(alpha = 0.3f * wave),
+                            radius = size.minDimension * (0.36f + 0.18f * p),
+                        )
+                        drawCircle(
+                            color = Accent.copy(alpha = 0.6f * wave),
+                            radius = size.minDimension * (0.28f + 0.12f * p),
+                            style = Stroke(width = 2.dp.toPx()),
+                        )
+                    }
+                },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Security,
+            contentDescription = stringResource(R.string.nav_shield),
+            tint = if (active) Accent else contentColor,
+            modifier =
+                Modifier.graphicsLayer {
+                    scaleX = 1f + 0.3f * wave
+                    scaleY = 1f + 0.3f * wave
+                    rotationZ = 14f * wiggle
+                },
+        )
+    }
+}
+
 @Composable
 private fun NetKeeperApp(
     page: Page,
@@ -350,7 +434,7 @@ private fun NetKeeperApp(
                     selected = page == Page.SHIELD,
                     onClick = { onPageChange(Page.SHIELD) },
                     icon = {
-                        Icon(Icons.Rounded.Security, contentDescription = stringResource(R.string.nav_shield))
+                        ShieldNavIcon(onClick = { onPageChange(Page.SHIELD) })
                     },
                     label = { Text(stringResource(R.string.nav_shield)) },
                 )

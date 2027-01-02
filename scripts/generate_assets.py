@@ -516,7 +516,7 @@ def render_banner(width: int, height: int, compact: bool = False) -> Image.Image
         draw.text((cx + 20, cy + 9), item, font=fnt, fill=MUTED)
         cx += w + 54
 
-    draw.text((left, height - (56 if not compact else 40)), "v2.5.0  ·  Open source (MIT)  ·  No ads, no trackers", font=font(20 if not compact else 16), fill=DIM)
+    draw.text((left, height - (56 if not compact else 40)), "v2.6.0  ·  Open source (MIT)  ·  No ads, no trackers", font=font(20 if not compact else 16), fill=DIM)
 
     if not compact:
         # stylised floating dashboard card on the right
@@ -934,7 +934,7 @@ def render_gif() -> list[Image.Image]:
         draw = ImageDraw.Draw(image)
         values = [30 + 14 * math.sin((i + frame * 0.7) / 2.2) for i in range(20)]
         draw_sparkline(draw, (58, 336, size - 58, 420), values)
-        draw.text((58, 434), "v2.5.0 · DNS ad block · illustrative animation", font=font(15), fill=DIM)
+        draw.text((58, 434), "v2.6.0 · DNS ad block · illustrative animation", font=font(15), fill=DIM)
         frames.append(image)
     return frames
 

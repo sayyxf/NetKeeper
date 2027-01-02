@@ -1,6 +1,8 @@
 package com.netoptimizer.app.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -9,10 +11,13 @@ import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -27,7 +32,9 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -44,6 +51,48 @@ internal enum class MascotMood {
     DETERMINED,
     PROTECTED,
 }
+
+internal enum class MascotReaction {
+    NONE,
+    GIGGLE,
+    WINK,
+    SPARKLE,
+    FOUNDER,
+}
+
+internal data class MascotTapResult(
+    val nextTapCount: Int,
+    val reaction: MascotReaction,
+    val easterEgg: Boolean,
+)
+
+internal const val NETWORK_MASCOT_TEST_TAG = "netkeeper_mascot"
+
+/** Taps 1-3 cycle through the three cute reactions; the 4th tap unlocks the hidden easter egg. */
+internal fun mascotTap(currentTapCount: Int): MascotTapResult =
+    when (currentTapCount) {
+        0 -> MascotTapResult(1, MascotReaction.GIGGLE, false)
+        1 -> MascotTapResult(2, MascotReaction.WINK, false)
+        2 -> MascotTapResult(3, MascotReaction.SPARKLE, false)
+        else -> MascotTapResult(0, MascotReaction.FOUNDER, true)
+    }
+
+internal fun mascotReactionMessageRes(reaction: MascotReaction): Int? =
+    when (reaction) {
+        MascotReaction.GIGGLE -> R.string.mascot_tap_1
+        MascotReaction.WINK -> R.string.mascot_tap_2
+        MascotReaction.SPARKLE -> R.string.mascot_tap_3
+        MascotReaction.FOUNDER, MascotReaction.NONE -> null
+    }
+
+private fun reactionColor(reaction: MascotReaction): Color? =
+    when (reaction) {
+        MascotReaction.GIGGLE -> Color(0xFFFF9EC4)
+        MascotReaction.WINK -> Color(0xFF7DE7FF)
+        MascotReaction.SPARKLE -> Color(0xFFC6A4FF)
+        MascotReaction.FOUNDER -> Color(0xFFFFD166)
+        MascotReaction.NONE -> null
+    }
 
 internal fun mascotMood(
     status: String,
@@ -115,6 +164,11 @@ internal fun NetworkMascot(
     score: Int,
     total: Int,
     contentDescription: String,
+    modifier: Modifier = Modifier,
+    reaction: MascotReaction = MascotReaction.NONE,
+    reactionNonce: Int = 0,
+    onTap: (() -> Unit)? = null,
+    onTapLabel: String? = null,
 ) {
     val mood = mascotMood(status, score, total)
     val transition = rememberInfiniteTransition(label = "mascot")
@@ -175,7 +229,10 @@ internal fun NetworkMascot(
             ),
         label = "mascot-sparkle",
     )
-    val bodyColor by animateColorAsState(targetValue = moodColor(mood), label = "mascot-body")
+    val bodyColor by animateColorAsState(
+        targetValue = reactionColor(reaction) ?: moodColor(mood),
+        label = "mascot-body",
+    )
     val openEyes =
         mood != MascotMood.PROTECTED
     val eyeHeightFactor =
@@ -187,14 +244,64 @@ internal fun NetworkMascot(
             }
         ) * (if (openEyes) 1f - blink * 0.92f else 1f)
 
+    val tapScale = remember { Animatable(1f) }
+    val tapRotation = remember { Animatable(0f) }
+    val burst = remember { Animatable(1f) }
+    LaunchedEffect(reactionNonce) {
+        if (reactionNonce > 0) {
+            burst.snapTo(0f)
+            burst.animateTo(
+                targetValue = 1f,
+                animationSpec =
+                    tween(
+                        durationMillis = if (reaction == MascotReaction.FOUNDER) 1100 else 520,
+                        easing = LinearEasing,
+                    ),
+            )
+        }
+    }
+    LaunchedEffect(reactionNonce) {
+        if (reactionNonce > 0) {
+            val swing = if (reaction == MascotReaction.FOUNDER) 8f else 6f
+            tapScale.snapTo(0.9f)
+            tapRotation.snapTo(0f)
+            tapScale.animateTo(1.13f, tween(140, easing = FastOutSlowInEasing))
+            tapRotation.animateTo(swing, tween(90))
+            tapRotation.animateTo(-swing, tween(120))
+            tapRotation.animateTo(0f, tween(120))
+            tapScale.animateTo(1f, tween(180))
+        }
+    }
+    val tapModifier =
+        if (onTap != null) {
+            Modifier.clickable(onClickLabel = onTapLabel, onClick = onTap)
+        } else {
+            Modifier
+        }
+
     Canvas(
         modifier =
-            Modifier
+            modifier
                 .size(108.dp)
                 .offset(y = bob.dp)
+                .graphicsLayer {
+                    scaleX = tapScale.value
+                    scaleY = tapScale.value
+                    rotationZ = tapRotation.value
+                }.then(tapModifier)
+                .testTag(NETWORK_MASCOT_TEST_TAG)
                 .semantics { this.contentDescription = contentDescription },
     ) {
-        drawMascot(mood, bodyColor, pulse, orbit, sparkle, eyeHeightFactor)
+        drawMascot(
+            mood = mood,
+            bodyColor = bodyColor,
+            pulse = pulse,
+            orbit = orbit,
+            sparkle = sparkle,
+            eyeHeightFactor = eyeHeightFactor,
+            reaction = reaction,
+            burstProgress = burst.value,
+        )
     }
 }
 
@@ -205,6 +312,8 @@ private fun DrawScope.drawMascot(
     orbit: Float,
     sparkle: Float,
     eyeHeightFactor: Float,
+    reaction: MascotReaction,
+    burstProgress: Float,
 ) {
     val unit = size.minDimension / 100f
     val centerX = size.width / 2f
@@ -226,7 +335,7 @@ private fun DrawScope.drawMascot(
         radius = (39f + pulse * 2f) * unit,
         center = point(0f, 0f),
     )
-    val ringColor = if (mood == MascotMood.PROTECTED) Accent else bodyColor
+    val ringColor = if (mood == MascotMood.PROTECTED && reaction == MascotReaction.NONE) Accent else bodyColor
     drawCircle(
         color = ringColor.copy(alpha = 0.35f),
         radius = (38f + pulse * 3f) * unit,
@@ -343,24 +452,86 @@ private fun DrawScope.drawMascot(
     }
 
     // Cheeks.
-    val blush = Color(0xFFFF7A9A).copy(alpha = 0.28f)
-    drawOval(color = blush, topLeft = point(-25f, 4f), size = Size(10f * unit, 5.5f * unit))
-    drawOval(color = blush, topLeft = point(15f, 4f), size = Size(10f * unit, 5.5f * unit))
+    val blush =
+        Color(0xFFFF7A9A).copy(
+            alpha =
+                when (reaction) {
+                    MascotReaction.GIGGLE -> 0.52f
+                    MascotReaction.WINK -> 0.38f
+                    MascotReaction.SPARKLE -> 0.36f
+                    MascotReaction.FOUNDER -> 0.4f
+                    MascotReaction.NONE -> 0.28f
+                },
+        )
+    val blushWidth = if (reaction == MascotReaction.GIGGLE) 11f else 10f
+    val blushHeight = if (reaction == MascotReaction.GIGGLE) 6.2f else 5.5f
+    drawOval(color = blush, topLeft = point(-25f, 4f), size = Size(blushWidth * unit, blushHeight * unit))
+    drawOval(color = blush, topLeft = point(15f, 4f), size = Size(blushWidth * unit, blushHeight * unit))
 
     // Eyebrows for worried / determined expressions.
     val ink = Color(0xFF0B1520)
-    if (mood == MascotMood.WORRIED) {
-        drawLine(ink, point(-21f, -15f), point(-8f, -19f), strokeWidth = 2.4f * unit, cap = StrokeCap.Round)
-        drawLine(ink, point(21f, -15f), point(8f, -19f), strokeWidth = 2.4f * unit, cap = StrokeCap.Round)
-    } else if (mood == MascotMood.DETERMINED) {
-        drawLine(ink, point(-21f, -20f), point(-8f, -15f), strokeWidth = 2.4f * unit, cap = StrokeCap.Round)
-        drawLine(ink, point(21f, -20f), point(8f, -15f), strokeWidth = 2.4f * unit, cap = StrokeCap.Round)
+    if (reaction == MascotReaction.NONE) {
+        if (mood == MascotMood.WORRIED) {
+            drawLine(ink, point(-21f, -15f), point(-8f, -19f), strokeWidth = 2.4f * unit, cap = StrokeCap.Round)
+            drawLine(ink, point(21f, -15f), point(8f, -19f), strokeWidth = 2.4f * unit, cap = StrokeCap.Round)
+        } else if (mood == MascotMood.DETERMINED) {
+            drawLine(ink, point(-21f, -20f), point(-8f, -15f), strokeWidth = 2.4f * unit, cap = StrokeCap.Round)
+            drawLine(ink, point(21f, -20f), point(8f, -15f), strokeWidth = 2.4f * unit, cap = StrokeCap.Round)
+        }
     }
 
     // Eyes.
     val eyeCenters = listOf(-13f, 13f)
     val closedEyes = mood == MascotMood.PROTECTED || eyeHeightFactor < 0.22f
-    if (closedEyes) {
+    if (reaction == MascotReaction.GIGGLE || reaction == MascotReaction.FOUNDER) {
+        for (ex in eyeCenters) {
+            val happyLid =
+                Path().apply {
+                    moveTo(px(ex - 6.5f), py(-4f))
+                    quadraticTo(px(ex), py(-12f), px(ex + 6.5f), py(-4f))
+                }
+            drawPath(
+                path = happyLid,
+                color = ink,
+                style = Stroke(width = 2.8f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round),
+            )
+        }
+    } else if (reaction == MascotReaction.WINK) {
+        // Left eye stays open while the right eye gives a cheeky wink.
+        drawOval(
+            color = Color(0xFFF7FBFF),
+            topLeft = point(-13f - 7f, -6f - 8.5f),
+            size = Size(14f * unit, 17f * unit),
+        )
+        drawOval(
+            color = Color(0xFF071018).copy(alpha = 0.3f),
+            topLeft = point(-13f - 7f, -6f - 8.5f),
+            size = Size(14f * unit, 17f * unit),
+            style = Stroke(width = 1.2f * unit),
+        )
+        drawCircle(color = ink, radius = 4.2f * unit, center = point(-13f, -6f))
+        drawCircle(
+            color = Color.White.copy(alpha = 0.95f),
+            radius = 1.35f * unit,
+            center = Offset(px(-13f) - 1.4f * unit, py(-6f) - 1.5f * unit),
+        )
+        val winkArc =
+            Path().apply {
+                moveTo(px(13f - 6.5f), py(-4f))
+                quadraticTo(px(13f), py(-12f), px(13f + 6.5f), py(-4f))
+            }
+        drawPath(
+            path = winkArc,
+            color = ink,
+            style = Stroke(width = 2.8f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+    } else if (reaction == MascotReaction.SPARKLE) {
+        for (ex in eyeCenters) {
+            drawCircle(color = Color(0xFFFFF7CC).copy(alpha = 0.95f), radius = 9f * unit, center = point(ex, -6f))
+            drawPath(path = starPath(point(ex, -6f), 9f * unit), color = Color(0xFFFFD166))
+            drawPath(path = starPath(point(ex, -6f), 4.2f * unit), color = Color.White.copy(alpha = 0.95f))
+        }
+    } else if (closedEyes) {
         for (ex in eyeCenters) {
             val lid =
                 Path().apply {
@@ -430,69 +601,113 @@ private fun DrawScope.drawMascot(
     }
 
     // Mouth.
-    when (mood) {
-        MascotMood.HAPPY -> {
-            val smile =
-                Path().apply {
-                    moveTo(px(-11f), py(9f))
-                    quadraticTo(px(0f), py(12f), px(11f), py(9f))
-                    quadraticTo(px(9f), py(23f), px(0f), py(23f))
-                    quadraticTo(px(-9f), py(23f), px(-11f), py(9f))
-                    close()
+    if (reaction != MascotReaction.NONE) {
+        when (reaction) {
+            MascotReaction.GIGGLE, MascotReaction.FOUNDER -> {
+                val bigSmile =
+                    Path().apply {
+                        moveTo(px(-13f), py(8f))
+                        quadraticTo(px(0f), py(13f), px(13f), py(8f))
+                        quadraticTo(px(11f), py(25f), px(0f), py(25f))
+                        quadraticTo(px(-11f), py(25f), px(-13f), py(8f))
+                        close()
+                    }
+                drawPath(path = bigSmile, color = ink)
+                clipPath(bigSmile) {
+                    drawOval(
+                        color = Color(0xFFFF8FA3),
+                        topLeft = point(-7f, 16f),
+                        size = Size(14f * unit, 10f * unit),
+                    )
                 }
-            drawPath(path = smile, color = ink)
-            clipPath(smile) {
-                drawOval(
-                    color = Color(0xFFFF8FA3),
-                    topLeft = point(-6f, 15f),
-                    size = Size(12f * unit, 9f * unit),
+            }
+            MascotReaction.WINK -> {
+                val smirk =
+                    Path().apply {
+                        moveTo(px(-8f), py(12f))
+                        quadraticTo(px(1f), py(20f), px(11f), py(8f))
+                    }
+                drawPath(
+                    path = smirk,
+                    color = ink,
+                    style = Stroke(width = 2.8f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round),
                 )
             }
+            MascotReaction.SPARKLE -> {
+                drawOval(color = ink, topLeft = point(-4.5f, 11f), size = Size(9f * unit, 11f * unit))
+                drawOval(
+                    color = Color(0xFFFF8FA3),
+                    topLeft = point(-2.6f, 17f),
+                    size = Size(5.2f * unit, 4.2f * unit),
+                )
+            }
+            MascotReaction.NONE -> Unit
         }
-        MascotMood.CALM, MascotMood.READY -> {
-            drawArc(
-                color = ink,
-                startAngle = 20f,
-                sweepAngle = 140f,
-                useCenter = false,
-                topLeft = point(-9f, 8f),
-                size = Size(18f * unit, 13f * unit),
-                style = Stroke(width = 2.8f * unit, cap = StrokeCap.Round),
-            )
-        }
-        MascotMood.TIRED -> {
-            val mouth =
-                Path().apply {
-                    moveTo(px(-8f), py(14f))
-                    quadraticTo(px(-4f), py(11f), px(0f), py(14f))
-                    quadraticTo(px(4f), py(17f), px(8f), py(14f))
+    } else {
+        when (mood) {
+            MascotMood.HAPPY -> {
+                val smile =
+                    Path().apply {
+                        moveTo(px(-11f), py(9f))
+                        quadraticTo(px(0f), py(12f), px(11f), py(9f))
+                        quadraticTo(px(9f), py(23f), px(0f), py(23f))
+                        quadraticTo(px(-9f), py(23f), px(-11f), py(9f))
+                        close()
+                    }
+                drawPath(path = smile, color = ink)
+                clipPath(smile) {
+                    drawOval(
+                        color = Color(0xFFFF8FA3),
+                        topLeft = point(-6f, 15f),
+                        size = Size(12f * unit, 9f * unit),
+                    )
                 }
-            drawPath(
-                path = mouth,
-                color = ink,
-                style = Stroke(width = 2.6f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round),
-            )
-        }
-        MascotMood.WORRIED -> {
-            drawArc(
-                color = ink,
-                startAngle = 200f,
-                sweepAngle = 140f,
-                useCenter = false,
-                topLeft = point(-8f, 10f),
-                size = Size(16f * unit, 11f * unit),
-                style = Stroke(width = 2.6f * unit, cap = StrokeCap.Round),
-            )
-        }
-        MascotMood.DETERMINED -> {
-            drawLine(ink, point(-6f, 15f), point(6f, 15f), strokeWidth = 2.8f * unit, cap = StrokeCap.Round)
-        }
-        MascotMood.PROTECTED -> {
-            drawOval(
-                color = ink,
-                topLeft = point(-3.2f, 11.5f),
-                size = Size(6.4f * unit, 7f * unit),
-            )
+            }
+            MascotMood.CALM, MascotMood.READY -> {
+                drawArc(
+                    color = ink,
+                    startAngle = 20f,
+                    sweepAngle = 140f,
+                    useCenter = false,
+                    topLeft = point(-9f, 8f),
+                    size = Size(18f * unit, 13f * unit),
+                    style = Stroke(width = 2.8f * unit, cap = StrokeCap.Round),
+                )
+            }
+            MascotMood.TIRED -> {
+                val mouth =
+                    Path().apply {
+                        moveTo(px(-8f), py(14f))
+                        quadraticTo(px(-4f), py(11f), px(0f), py(14f))
+                        quadraticTo(px(4f), py(17f), px(8f), py(14f))
+                    }
+                drawPath(
+                    path = mouth,
+                    color = ink,
+                    style = Stroke(width = 2.6f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                )
+            }
+            MascotMood.WORRIED -> {
+                drawArc(
+                    color = ink,
+                    startAngle = 200f,
+                    sweepAngle = 140f,
+                    useCenter = false,
+                    topLeft = point(-8f, 10f),
+                    size = Size(16f * unit, 11f * unit),
+                    style = Stroke(width = 2.6f * unit, cap = StrokeCap.Round),
+                )
+            }
+            MascotMood.DETERMINED -> {
+                drawLine(ink, point(-6f, 15f), point(6f, 15f), strokeWidth = 2.8f * unit, cap = StrokeCap.Round)
+            }
+            MascotMood.PROTECTED -> {
+                drawOval(
+                    color = ink,
+                    topLeft = point(-3.2f, 11.5f),
+                    size = Size(6.4f * unit, 7f * unit),
+                )
+            }
         }
     }
 
@@ -587,6 +802,104 @@ private fun DrawScope.drawMascot(
         }
         else -> Unit
     }
+
+    // Reaction extras.
+    when (reaction) {
+        MascotReaction.GIGGLE -> {
+            drawHeart(center = point(38f, -33f - pulse * 2f), radius = 6.5f * unit, color = Color(0xFFFF7A9A))
+            drawHeart(
+                center = point(-39f, -25f - pulse * 1.5f),
+                radius = 4.8f * unit,
+                color = Color(0xFFFFA3BD).copy(alpha = 0.9f),
+            )
+        }
+        MascotReaction.WINK -> {
+            drawPath(
+                path = starPath(point(39f, -28f), (4.4f + sparkle * 1.4f) * unit),
+                color = Color.White.copy(alpha = 0.92f),
+            )
+            drawPath(path = starPath(point(-39f, 25f), 3.4f * unit), color = Accent.copy(alpha = 0.9f))
+        }
+        MascotReaction.SPARKLE -> {
+            val sparkles = listOf(-37f to -33f, 38f to -31f, 40f to 24f, -39f to 29f)
+            sparkles.forEachIndexed { index, (sx, sy) ->
+                val radius = (3.4f + (index % 2) * 1.5f) * (0.85f + sparkle * 0.35f)
+                drawPath(
+                    path = starPath(point(sx, sy), radius * unit),
+                    color = Color(0xFFFFF4B8).copy(alpha = 0.95f),
+                )
+            }
+        }
+        MascotReaction.FOUNDER -> {
+            rotate(degrees = 16f, pivot = point(18f, -30f)) {
+                val crown =
+                    Path().apply {
+                        moveTo(px(9f), py(-30f))
+                        lineTo(px(27f), py(-30f))
+                        lineTo(px(29f), py(-43f))
+                        lineTo(px(22f), py(-37f))
+                        lineTo(px(18f), py(-45f))
+                        lineTo(px(14f), py(-37f))
+                        lineTo(px(7f), py(-43f))
+                        close()
+                    }
+                drawPath(path = crown, color = Color(0xFFFFD166))
+                drawPath(
+                    path = crown,
+                    color = Color(0xFF7A5A12),
+                    style = Stroke(width = 1.6f * unit, join = StrokeJoin.Round),
+                )
+                drawCircle(color = Color(0xFFFF7A9A), radius = 1.8f * unit, center = point(18f, -35.2f))
+                drawCircle(color = Color(0xFF7DE7FF), radius = 1.2f * unit, center = point(12.5f, -33.2f))
+                drawCircle(color = Color(0xFF7DE7FF), radius = 1.2f * unit, center = point(23.5f, -33.2f))
+            }
+            if (burstProgress < 1f) {
+                val colors = listOf(Color(0xFFFFD166), Color(0xFFFF8FA3), Accent, Color(0xFFB6F5C8), Color(0xFFC6A4FF))
+                val particles =
+                    listOf(-42f to -38f, 40f to -34f, -44f to 8f, 43f to 12f, -30f to 40f, 30f to 41f, 6f to -42f, -10f to 43f)
+                val spread = 0.7f + 0.3f * burstProgress
+                particles.forEachIndexed { index, (dx, dy) ->
+                    val alpha = (1f - burstProgress * 0.9f).coerceIn(0f, 1f)
+                    val radius = ((2.6f - 1.3f * burstProgress).coerceAtLeast(0.5f)) * unit
+                    drawCircle(
+                        color = colors[index % colors.size].copy(alpha = alpha),
+                        radius = radius,
+                        center = point(dx * spread, dy * spread),
+                    )
+                }
+            }
+        }
+        MascotReaction.NONE -> Unit
+    }
+}
+
+private fun DrawScope.drawHeart(
+    center: Offset,
+    radius: Float,
+    color: Color,
+) {
+    val path =
+        Path().apply {
+            moveTo(center.x, center.y + radius * 0.9f)
+            cubicTo(
+                center.x - radius * 1.4f,
+                center.y - radius * 0.1f,
+                center.x - radius * 0.8f,
+                center.y - radius * 1.1f,
+                center.x,
+                center.y - radius * 0.35f,
+            )
+            cubicTo(
+                center.x + radius * 0.8f,
+                center.y - radius * 1.1f,
+                center.x + radius * 1.4f,
+                center.y - radius * 0.1f,
+                center.x,
+                center.y + radius * 0.9f,
+            )
+            close()
+        }
+    drawPath(path = path, color = color)
 }
 
 private fun starPath(

@@ -1,0 +1,1 @@
+NetKeeper 2.6.0 adds playful mascot interactions: taps 1–3 trigger three cute reactions (giggle, wink and sparkle) and the 4th unlocks a hidden Founder Mode Easter egg. Long-pressing the Shield tab icon plays a glow-and-wiggle animation only. English and Tamil strings, tests, docs and store assets updated.

@@ -9,7 +9,7 @@ Fastlane-format metadata is provided in `fastlane/metadata/android/en-US/`:
 - `title.txt`
 - `short_description.txt`
 - `full_description.txt`
-- `changelogs/230.txt`, `changelogs/240.txt`, `changelogs/250.txt` (and future version codes)
+- `changelogs/230.txt`, `changelogs/240.txt`, `changelogs/250.txt`, `changelogs/260.txt` (and future version codes)
 - `images/phoneScreenshots/` (5 illustrative phone mockups, 1080×2160)
 - `images/icon.png` (512×512) and `images/featureGraphic.png` (1024×500)
 
@@ -20,7 +20,7 @@ IzzyOnDroid reads fastlane metadata directly and also uses GitHub releases. Tagg
 F-Droid builds from source using the Gradle wrapper:
 
 ```
-version: v2.5.0
+version: v2.6.0
 commit: <tag commit>
 subdir: app
 gradle:

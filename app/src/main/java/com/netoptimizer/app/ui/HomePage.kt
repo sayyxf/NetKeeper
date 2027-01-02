@@ -26,14 +26,20 @@ import androidx.compose.material.icons.rounded.DataUsage
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -89,8 +95,15 @@ internal fun HomePage(
     val keepAliveToggleDescription = stringResource(R.string.cd_keepalive_toggle)
     val latencyText = if (snapshot.latency.isBlank()) dash else stringResource(R.string.latency_ms, snapshot.latency)
     val headline = stringResource(mascotHeadlineRes(status, score))
-    val subtitle = stringResource(mascotSubtitleRes(status, score))
+    val baseSubtitle = stringResource(mascotSubtitleRes(status, score))
     val mascotDescription = stringResource(R.string.cd_network_mascot, headline)
+    val mascotTapLabel = stringResource(R.string.cd_mascot_tap)
+    var mascotTapCount by rememberSaveable { mutableIntStateOf(0) }
+    var mascotReaction by rememberSaveable { mutableStateOf(MascotReaction.NONE) }
+    var mascotReactionNonce by remember { mutableIntStateOf(0) }
+    var showEasterEgg by rememberSaveable { mutableStateOf(false) }
+    val reactionMessageRes = mascotReactionMessageRes(mascotReaction)
+    val subtitle = if (reactionMessageRes != null) stringResource(reactionMessageRes) else baseSubtitle
     val statusText =
         if (status == "READY") {
             stringResource(R.string.session_no_data)
@@ -149,7 +162,22 @@ internal fun HomePage(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            NetworkMascot(status, score, total, mascotDescription)
+            NetworkMascot(
+                status = status,
+                score = score,
+                total = total,
+                contentDescription = mascotDescription,
+                reaction = mascotReaction,
+                reactionNonce = mascotReactionNonce,
+                onTap = {
+                    val result = mascotTap(mascotTapCount)
+                    mascotTapCount = result.nextTapCount
+                    mascotReaction = result.reaction
+                    mascotReactionNonce++
+                    if (result.easterEgg) showEasterEgg = true
+                },
+                onTapLabel = mascotTapLabel,
+            )
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -507,6 +535,25 @@ internal fun HomePage(
             text = stringResource(R.string.home_response_note),
             color = TextMuted,
             style = MaterialTheme.typography.labelSmall,
+        )
+    }
+
+    if (showEasterEgg) {
+        val dismissEasterEgg = {
+            showEasterEgg = false
+            if (mascotReaction == MascotReaction.FOUNDER) {
+                mascotReaction = MascotReaction.NONE
+            }
+        }
+        AlertDialog(
+            onDismissRequest = dismissEasterEgg,
+            title = { Text(stringResource(R.string.mascot_easter_egg_title)) },
+            text = { Text(stringResource(R.string.mascot_easter_egg_message)) },
+            confirmButton = {
+                TextButton(onClick = dismissEasterEgg) {
+                    Text(stringResource(R.string.mascot_easter_egg_ok))
+                }
+            },
         )
     }
 }

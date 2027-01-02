@@ -27,6 +27,14 @@
     <string name="mascot_subtitle_degraded">Slow or jittery responses detected</string>
     <string name="mascot_subtitle_great">Low jitter · healthy reachability</string>
     <string name="mascot_subtitle_watching">Adaptive guardian is watching the path</string>
+    <string name="cd_mascot_tap">Tap the mascot for a cute reaction</string>
+    <string name="cd_shield_long_press">Long press the shield for an animation</string>
+    <string name="mascot_tap_1">Hehe, that tickles!</string>
+    <string name="mascot_tap_2">Wink wink! Signal is strong.</string>
+    <string name="mascot_tap_3">Sparkle mode: activated!</string>
+    <string name="mascot_easter_egg_title">Founder Mode unlocked</string>
+    <string name="mascot_easter_egg_message">Built with ❤️ by Sayyaf. Thanks for keeping your connection alive with NetKeeper!</string>
+    <string name="mascot_easter_egg_ok">Nice!</string>
     <string name="keepalive_active">KEEP-ALIVE ACTIVE</string>
     <string name="keepalive_inactive">READY TO CONNECT</string>
     <string name="keepalive_active_sub">Background service is monitoring</string>
