@@ -43,7 +43,7 @@ class PingerMathTest {
         // steady adaptive uses the selected interval
         assertEquals(15_000L, PingerMath.nextDelayMs("ADAPTIVE", true, 89, 15))
         assertEquals(5_000L, PingerMath.nextDelayMs("ADAPTIVE", true, 80, 1))
-        assertEquals(60_000L, PingerMath.nextDelayMs("ADAPTIVE", true, 80, 120))
+        assertEquals(120_000L, PingerMath.nextDelayMs("ADAPTIVE", true, 80, 120))
     }
 
     @Test

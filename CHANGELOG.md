@@ -6,6 +6,39 @@ versions use the app's `X.Y.Z-premium` versionName.
 
 ## [Unreleased]
 
+## [2.5.0] - 2027-01-02
+
+### Added
+- **Built-in DNS ad blocker (Shield tab)** – a new fifth navigation tab and a local `VpnService` (`AdBlockVpnService`) that filters DNS on-device. Blocked domains are answered immediately with `NXDOMAIN`; allowed lookups are forwarded over a protected UDP socket to the chosen upstream resolver (Cloudflare 1.1.1.1, Google 8.8.8.8 or Quad9 9.9.9.9). Only DNS to the virtual resolver `10.111.222.2` enters the tunnel — browsing traffic is never proxied or inspected.
+- **Offline bundled filter lists** – Standard (85,916 domains, StevenBlack-based) and Strict (235,137 domains, adding Block List Project tracking and scam lists), generated reproducibly by `scripts/generate_adblock_lists.py` with attribution in `assets/THIRD_PARTY_FILTERS.txt`. No filter updates are downloaded at runtime.
+- **Ad block controls and visibility** – VPN consent flow, enable/disable switch, Standard/Strict filter picker, upstream resolver picker, allowlist and custom blocklist (one domain per line, subdomain matching), live blocked/allowed/query counters, reset stats, recently blocked domains, foreground notification with a Stop action, `[ADBLOCK]` log entries, Shield tab error reporting, optional restart after reboot, and lifecycle-safe reload/generation handling so changing rules swaps the tunnel without dropping the enabled state.
+- **Health dashboard on History** – hourly privacy-friendly aggregates kept for 7 days power 24-hour and 7-day uptime %, p50/p95 latency, outage count/total outage time and a 24-hour hourly chart. Clearing history also clears health data.
+- **Richer session history** – summaries now include outage count, outage duration, network kind and an interrupted marker, keep up to 50 sessions, replace an interrupted snapshot when the same session resumes (no duplicate rows), and export as **JSON** alongside CSV.
+- **Probe modes and failure insight** – switch between HTTPS and TCP-connect probes, choose a 2 / 3.5 / 5 / 8-second timeout, and see classified failure reasons (DNS, timeout, TLS, connect, network, HTTP 4xx/5xx, captive portal, invalid) on Home, in logs and in target checks.
+- **Guards and quiet hours** – pause monitoring on Wi-Fi-only networks, metered networks or battery saver, and optionally limit monitoring to a configurable quiet-hours schedule (with live draft validation).
+- **More reliability controls** – recovery notifications toggle, configurable log retention (100 / 300 / 1000 lines), notification permission status and shortcuts, plus a one-tap diagnostics export with monitoring, ad block, health and recent-log sections.
+- **Backup V2** – settings export/import now includes every new setting (probe mode/timeout, guards, schedule, theme mode, dynamic colour, log retention, ad block configuration) and can optionally embed session history and logs in the same file. Ad block is restarted on import only when VPN consent already exists; otherwise the consent error is shown on Shield.
+- **Themes** – System / Dark / Light theme mode, optional Material You dynamic colour, and the existing AMOLED pure-black option; status and navigation bars follow the active theme.
+- **Update check inside the app** – queries the public GitHub releases API, compares versions, shows release notes in a dialog and links to the release page; failures are shown inline without leaving the app.
+- **New launcher icon** – adaptive layers generated from the supplied artwork (`design/icon-source.png`) into mdpi–xxxhdpi foreground/background PNGs, a new monochrome layer for Android 13+ themed icons, `#020A22` background, refreshed Play Store icon, icon preview and regenerated store/social assets including the new Shield and Health mockups. `scripts/generate_icon.py` reproduces every icon output.
+- **Localized network labels** – network kind, network state, primary status, failure reasons and pause reasons now use English and Tamil string resources instead of raw English enums.
+- **Tests** – new suites for DNS packet/rule parsing, ad block engine/controller/diagnostics (Robolectric), health aggregates, backup V2, update checker/version comparison, probe failure classification and timeouts, schedule/guard math, history snapshot replacement, and updated History/Home Compose tests.
+
+### Changed
+- Session history limit increased from 10 to 50 entries and its CSV gained outage, network-kind and interrupted columns; JSON export was added.
+- Interval upper clamp raised from 60 s to 120 s; timeout presets are 2 / 3.5 / 5 / 8 s (default 3.5 s) and are respected by both HTTPS and TCP probes.
+- The widget and notification labels now use localized strings, refresh via a periodic `AlarmManager` broadcast while monitoring is active, and handle paused/outage/stale-heartbeat states.
+- Settings import refreshes the schedule text fields immediately and the notification permission is requested when starting monitoring or enabling the ad blocker instead of on app launch.
+- README, PRIVACY, Play Store/F-Droid guides, fastlane listing, changelog, release notes and generated store/social assets updated for v2.5.0.
+
+### Fixed
+- Ad block reload no longer clears the enabled flag or calls `stopSelf()` mid-swap; worker/heartbeat threads carry a generation token so an old session cannot clobber the new tunnel, counters, engine or foreground notification.
+- Ad block startup and tunnel failures (missing VPN consent, failed `establish()`, closed tunnel/read error) always satisfy the foreground-service contract, record the error, reset both running and enabled flags and stop cleanly; normal service destruction keeps the enabled flag so `START_STICKY` can restore filtering.
+- `AdBlockController.disable()` always delivers the stop action to the service, even if the heartbeat looks stale or the service is still starting, and `flushStats()`/`recordError()` are synchronized across worker, heartbeat and stop paths.
+- A sticky service resume no longer creates a duplicate interrupted history entry for the same session, and the health probe recorder no longer double-counts probes.
+- Scheduled quiet-hours text fields stay in sync after backup import, and importing an ad-block-enabled backup without VPN consent no longer silently drops the configuration.
+- Compose lint errors for non-configuration-aware string lookups (`LocalContext.current.getString`) were removed by using `stringResource`/`LocalResources`.
+
 ## [2.4.0] - 2027-01-02
 
 ### Added

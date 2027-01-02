@@ -8,10 +8,16 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okio.Buffer
+import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.ConnectException
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Proxy
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLException
 
 data class PhaseTimings(
     val dnsMs: Long? = null,
@@ -19,6 +25,34 @@ data class PhaseTimings(
     val tlsMs: Long? = null,
     val ttfbMs: Long? = null,
 )
+
+/** Classified probe failure codes shown on Home, in logs and in target checks. */
+object ProbeFailure {
+    const val CAPTIVE = "CAPTIVE"
+    const val CONNECT = "CONNECT"
+    const val DNS = "DNS"
+    const val HTTP_4XX = "HTTP_4XX"
+    const val HTTP_5XX = "HTTP_5XX"
+    const val INVALID = "INVALID"
+    const val NETWORK = "NETWORK"
+    const val TIMEOUT = "TIMEOUT"
+    const val TLS = "TLS"
+    const val UNKNOWN = "UNKNOWN"
+
+    val ALL =
+        setOf(
+            CAPTIVE,
+            CONNECT,
+            DNS,
+            HTTP_4XX,
+            HTTP_5XX,
+            INVALID,
+            NETWORK,
+            TIMEOUT,
+            TLS,
+            UNKNOWN,
+        )
+}
 
 data class ProbeResult(
     val ok: Boolean,
@@ -29,29 +63,95 @@ data class ProbeResult(
     val bytesRead: Long = 0L,
     val captivePortal: Boolean = false,
     val timings: PhaseTimings = PhaseTimings(),
+    val failureReason: String = "",
 )
 
 /**
  * HTTPS reachability probe built on OkHttp.
- * HEAD first; falls back to a capped GET on HTTP 405/501; records DNS/TCP/TLS/TTFB phases.
+ * HEAD first; falls back to a capped GET on HTTP 405/501; records DNS/TCP/TLS/TTFB phases
+ * and classifies failures (DNS, timeout, TLS, connect, HTTP status, captive portal).
  */
 class ProbeEngine(
     private val client: OkHttpClient = defaultClient(),
 ) {
-    fun probe(rawTarget: String): ProbeResult {
+    fun probe(
+        rawTarget: String,
+        mode: String = MODE_HTTPS,
+        timeoutMs: Long = DEFAULT_TIMEOUT_MS,
+    ): ProbeResult {
         val target =
             normaliseHttpsUrl(rawTarget)
-                ?: return ProbeResult(false, null, null, "INVALID", rawTarget.take(120))
-        val head = request(target, "HEAD")
-        return if (head.code == 405 || head.code == 501) request(target, "GET") else head
+                ?: return ProbeResult(
+                    ok = false,
+                    latencyMs = null,
+                    code = null,
+                    method = "INVALID",
+                    target = rawTarget.take(120),
+                    failureReason = ProbeFailure.INVALID,
+                )
+        if (mode == MODE_TCP) return probeTcp(target, timeoutMs)
+        val head = request(target, "HEAD", timeoutMs)
+        return if (head.code == 405 || head.code == 501) request(target, "GET", timeoutMs) else head
+    }
+
+    /** Plain TCP connect check (port 443 or explicit URL port). Used when the user selects TCP mode. */
+    private fun probeTcp(
+        target: String,
+        timeoutMs: Long,
+    ): ProbeResult {
+        val uri = runCatching { java.net.URI(target) }.getOrNull()
+        val host = uri?.host
+        if (host.isNullOrBlank()) {
+            return ProbeResult(false, null, null, "INVALID", target, failureReason = ProbeFailure.INVALID)
+        }
+        val port = if (uri.port in 1..65535) uri.port else 443
+        val timeout = timeoutMs.coerceIn(MIN_TIMEOUT_MS, MAX_TIMEOUT_MS)
+        val started = System.nanoTime()
+        return try {
+            java.net.Socket().use { socket ->
+                socket.connect(java.net.InetSocketAddress(host, port), timeout.toInt())
+                val elapsed = (System.nanoTime() - started) / 1_000_000
+                ProbeResult(
+                    ok = true,
+                    latencyMs = elapsed,
+                    code = null,
+                    method = "TCP",
+                    target = target,
+                    timings = PhaseTimings(tcpMs = elapsed),
+                )
+            }
+        } catch (t: Throwable) {
+            ProbeResult(
+                ok = false,
+                latencyMs = null,
+                code = null,
+                method = "TCP",
+                target = target,
+                failureReason = classifyFailure(t),
+            )
+        }
     }
 
     private fun request(
         target: String,
         method: String,
+        timeoutMs: Long,
     ): ProbeResult {
         val recorder = PhaseRecorder()
-        val callClient = client.newBuilder().eventListener(recorder).build()
+        val baseClient =
+            if (timeoutMs.coerceIn(MIN_TIMEOUT_MS, MAX_TIMEOUT_MS) == DEFAULT_TIMEOUT_MS) {
+                client
+            } else {
+                val timeout = timeoutMs.coerceIn(MIN_TIMEOUT_MS, MAX_TIMEOUT_MS)
+                client
+                    .newBuilder()
+                    .connectTimeout(timeout, TimeUnit.MILLISECONDS)
+                    .readTimeout(timeout, TimeUnit.MILLISECONDS)
+                    .writeTimeout(timeout, TimeUnit.MILLISECONDS)
+                    .callTimeout(timeout + 500L, TimeUnit.MILLISECONDS)
+                    .build()
+            }
+        val callClient = baseClient.newBuilder().eventListener(recorder).build()
         val builder =
             Request
                 .Builder()
@@ -82,8 +182,17 @@ class ProbeEngine(
                 val elapsed = (System.nanoTime() - started) / 1_000_000
                 val finalUrl = response.request.url.toString()
                 val captive = PingerMath.isCaptivePortal(target, finalUrl)
+                val ok = response.code in 200..399 && !captive
+                val failure =
+                    when {
+                        ok -> ""
+                        captive -> ProbeFailure.CAPTIVE
+                        response.code >= 500 -> ProbeFailure.HTTP_5XX
+                        response.code >= 400 -> ProbeFailure.HTTP_4XX
+                        else -> ProbeFailure.UNKNOWN
+                    }
                 ProbeResult(
-                    ok = response.code in 200..399 && !captive,
+                    ok = ok,
                     latencyMs = elapsed,
                     code = response.code,
                     method = method,
@@ -91,12 +200,30 @@ class ProbeEngine(
                     bytesRead = bytes,
                     captivePortal = captive,
                     timings = recorder.snapshot(),
+                    failureReason = failure,
                 )
             }
         } catch (t: Throwable) {
-            ProbeResult(false, null, null, "ERROR", target)
+            ProbeResult(
+                ok = false,
+                latencyMs = null,
+                code = null,
+                method = "ERROR",
+                target = target,
+                failureReason = classifyFailure(t),
+            )
         }
     }
+
+    private fun classifyFailure(error: Throwable): String =
+        when (error) {
+            is UnknownHostException -> ProbeFailure.DNS
+            is SocketTimeoutException, is InterruptedIOException -> ProbeFailure.TIMEOUT
+            is SSLException -> ProbeFailure.TLS
+            is ConnectException -> ProbeFailure.CONNECT
+            is IOException -> ProbeFailure.NETWORK
+            else -> ProbeFailure.UNKNOWN
+        }
 
     private class PhaseRecorder : EventListener() {
         @Volatile private var dnsStart = 0L
@@ -186,18 +313,25 @@ class ProbeEngine(
     }
 
     companion object {
+        const val MODE_HTTPS = "https"
+        const val MODE_TCP = "tcp"
         const val MAX_GET_BYTES = 4096L
+        const val DEFAULT_TIMEOUT_MS = 3500L
+        const val MIN_TIMEOUT_MS = 1000L
+        const val MAX_TIMEOUT_MS = 10_000L
 
-        fun defaultClient(): OkHttpClient =
-            OkHttpClient
+        fun defaultClient(timeoutMs: Long = DEFAULT_TIMEOUT_MS): OkHttpClient {
+            val timeout = timeoutMs.coerceIn(MIN_TIMEOUT_MS, MAX_TIMEOUT_MS)
+            return OkHttpClient
                 .Builder()
-                .connectTimeout(3000, TimeUnit.MILLISECONDS)
-                .readTimeout(3000, TimeUnit.MILLISECONDS)
-                .writeTimeout(3000, TimeUnit.MILLISECONDS)
-                .callTimeout(3500, TimeUnit.MILLISECONDS)
+                .connectTimeout(timeout, TimeUnit.MILLISECONDS)
+                .readTimeout(timeout, TimeUnit.MILLISECONDS)
+                .writeTimeout(timeout, TimeUnit.MILLISECONDS)
+                .callTimeout(timeout + 500L, TimeUnit.MILLISECONDS)
                 .retryOnConnectionFailure(true)
                 .followRedirects(true)
                 .followSslRedirects(true)
                 .build()
+        }
     }
 }

@@ -6,10 +6,10 @@ These are design mockups, not device screenshots. Run from the repository root:
     python3 scripts/generate_assets.py
 
 Outputs:
-  docs/assets/play-icon-512.png
+  docs/assets/play-icon-512.png (same supplied icon as scripts/generate_icon.py)
   docs/assets/social-preview.png
   docs/assets/feature-graphic-1024x500.png
-  docs/assets/screenshots/{home,logs,history,settings}.png
+  docs/assets/screenshots/{home,logs,history,settings,shield}.png
   docs/assets/screenshots/home.gif
   fastlane/metadata/android/en-US/images/... (copies for F-Droid/IzzyOnDroid)
 """
@@ -369,7 +369,7 @@ def status_bar(draw: ImageDraw.ImageDraw, width: int):
 def nav_bar(draw: ImageDraw.ImageDraw, width: int, height: int, selected: str):
     top = height - 170
     draw.rectangle([0, top, width, height], fill=(13, 19, 29))
-    tabs = [("Home", "home"), ("Logs", "logs"), ("History", "history"), ("Settings", "settings")]
+    tabs = [("Home", "home"), ("Logs", "logs"), ("History", "history"), ("Shield", "shield"), ("Settings", "settings")]
     cell = width / len(tabs)
     for index, (label, key) in enumerate(tabs):
         cx = int(cell * (index + 0.5))
@@ -377,7 +377,7 @@ def nav_bar(draw: ImageDraw.ImageDraw, width: int, height: int, selected: str):
         color = CYAN if active else DIM
         cy = top + 55
         if active:
-            draw.rounded_rectangle([cx - 66, top + 18, cx + 66, top + 94], radius=38, fill=(24, 50, 64))
+            draw.rounded_rectangle([cx - 58, top + 18, cx + 58, top + 94], radius=38, fill=(24, 50, 64))
         if key == "home":
             draw.polygon([(cx, cy - 22), (cx - 24, cy), (cx - 18, cy), (cx - 18, cy + 20), (cx + 18, cy + 20), (cx + 18, cy), (cx + 24, cy)], fill=color)
         elif key == "logs":
@@ -386,11 +386,25 @@ def nav_bar(draw: ImageDraw.ImageDraw, width: int, height: int, selected: str):
         elif key == "history":
             draw.ellipse([cx - 22, cy - 20, cx + 22, cy + 24], outline=color, width=4)
             draw.line([(cx, cy - 12), (cx, cy + 2), (cx + 12, cy + 9)], fill=color, width=4)
+        elif key == "shield":
+            shield = [
+                (cx, cy - 24),
+                (cx + 21, cy - 16),
+                (cx + 21, cy + 4),
+                (cx + 13, cy + 18),
+                (cx, cy + 25),
+                (cx - 13, cy + 18),
+                (cx - 21, cy + 4),
+                (cx - 21, cy - 16),
+            ]
+            draw.polygon(shield, outline=color, fill=(20, 44, 58) if active else None)
+            draw.line(shield + [shield[0]], fill=color, width=4, joint="curve")
+            draw.line([(cx - 9, cy + 1), (cx - 2, cy + 9), (cx + 11, cy - 7)], fill=color, width=4, joint="curve")
         else:
             draw.ellipse([cx - 21, cy - 19, cx + 21, cy + 23], outline=color, width=4)
             draw.ellipse([cx - 8, cy - 6, cx + 8, cy + 10], outline=color, width=4)
-        w, _ = text_size(draw, label, font(22))
-        draw.text((cx - w // 2, top + 108), label, font=font(22), fill=color)
+        w, _ = text_size(draw, label, font(20))
+        draw.text((cx - w // 2, top + 108), label, font=font(20), fill=color)
 
 
 def toggles(draw: ImageDraw.ImageDraw, x: int, y: int, on: bool = True):
@@ -435,26 +449,10 @@ def wrap_text(draw: ImageDraw.ImageDraw, text: str, fnt, max_width: int) -> list
 
 
 def render_icon() -> Image.Image:
-    size = 512
-    image = Image.new("RGB", (size, size), BG)
-    draw = ImageDraw.Draw(image)
-    # subtle rings
-    for radius, alpha in [(210, 28), (160, 42), (110, 60)]:
-        layer = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-        ImageDraw.Draw(layer).ellipse([256 - radius, 256 - radius, 256 + radius, 256 + radius], outline=CYAN + (alpha,), width=10)
-        image = Image.alpha_composite(image.convert("RGBA"), layer).convert("RGB")
-    draw = ImageDraw.Draw(image)
-    draw.ellipse([106, 106, 406, 406], fill=(11, 30, 44), outline=CYAN, width=10)
-    fnt = font(260)
-    w, h = text_size(draw, "S", fnt)
-    box = draw.textbbox((0, 0), "S", font=fnt)
-    tx = 256 - (box[2] - box[0]) // 2 - box[0]
-    ty = 256 - (box[3] - box[1]) // 2 - box[1]
-    draw.text((tx + 4, ty + 6), "S", font=fnt, fill=(18, 79, 104))
-    draw.text((tx, ty), "S", font=fnt, fill=CYAN, stroke_width=4, stroke_fill=CYAN)
-    # radar dot
-    draw.ellipse([356, 116, 404, 164], fill=GREEN, outline=BG, width=6)
-    return image
+    source = Image.open(os.path.join(ROOT, "design", "icon-source.png")).convert("RGBA")
+    canvas = Image.new("RGBA", (512, 512), (2, 9, 28, 255))
+    canvas.alpha_composite(source.resize((512, 512), Image.LANCZOS))
+    return canvas.convert("RGB")
 
 
 def render_banner(width: int, height: int, compact: bool = False) -> Image.Image:
@@ -492,7 +490,7 @@ def render_banner(width: int, height: int, compact: bool = False) -> Image.Image
     sub_y = title_y + title_size + 18
     draw.text((left, sub_y), "Stay connected. Stay in control.", font=font(subtitle_size), fill=CYAN)
 
-    desc = "Private HTTPS monitor with keep-alive, a 5-minute Outage guard, captive portal detection and session history."
+    desc = "Private HTTPS monitor with keep-alive, a 5-minute Outage guard, built-in DNS ad blocker and session health insights."
     desc_font = font(24 if not compact else 19)
     y = sub_y + subtitle_size + 24
     for line in wrap_text(draw, desc, desc_font, int(width * (0.52 if not compact else 0.56))):
@@ -500,14 +498,14 @@ def render_banner(width: int, height: int, compact: bool = False) -> Image.Image
         y += int((24 if not compact else 19) * 1.45)
 
     chips = [
+        "Built-in DNS ad blocker",
         "5-min outage guard",
+        "Health dashboard",
         "Tamil + English UI",
-        "Captive portal detection",
-        "Widget · tile · alerts",
     ]
     if compact:
-        chips = ["5-min outage guard", "Tamil + English UI", "Widget + tile + alerts"]
-    cx, cy = left, height - (150 if not compact else 118)
+        chips = ["DNS ad blocker", "Outage guard", "Health dashboard", "Tamil + English"]
+    cx, cy = left, height - (200 if not compact else 118)
     for item in chips:
         fnt = font(21 if not compact else 18)
         w, h = text_size(draw, item, fnt)
@@ -518,7 +516,7 @@ def render_banner(width: int, height: int, compact: bool = False) -> Image.Image
         draw.text((cx + 20, cy + 9), item, font=fnt, fill=MUTED)
         cx += w + 54
 
-    draw.text((left, height - (56 if not compact else 40)), "v2.4.0  ·  Open source (MIT)  ·  No ads, no trackers", font=font(20 if not compact else 16), fill=DIM)
+    draw.text((left, height - (56 if not compact else 40)), "v2.5.0  ·  Open source (MIT)  ·  No ads, no trackers", font=font(20 if not compact else 16), fill=DIM)
 
     if not compact:
         # stylised floating dashboard card on the right
@@ -531,7 +529,8 @@ def render_banner(width: int, height: int, compact: bool = False) -> Image.Image
         pd.text((px + 92, py + 40), "NETKEEPER", font=font(24), fill=TEXT + (255,))
         pd.text((px + 34, py + 104), "CONNECTED", font=font(36), fill=TEXT + (255,))
         pd.text((px + 34, py + 152), "Outage guard armed · score 96", font=font(20), fill=MUTED + (255,))
-        pd.text((px + 34, py + 200), "42 ms", font=font(66), fill=CYAN + (255,))
+        pd.text((px + 34, py + 182), "DNS ad block on · 1,248 blocked", font=font(18), fill=CYAN + (255,))
+        pd.text((px + 34, py + 216), "42 ms", font=font(62), fill=CYAN + (255,))
         pd.text((px + 34, py + 300), "LATENCY TREND", font=font(18), fill=DIM + (255,))
         points = [(px + 34 + i * 15, py + 404 - int(v)) for i, v in enumerate([8, 18, 12, 26, 20, 34, 28, 40, 30, 46, 38, 52, 44, 58, 50, 62, 54, 66, 58, 64])]
         pd.line(points, fill=CYAN + (255,), width=4, joint="curve")
@@ -667,6 +666,7 @@ def render_logs() -> Image.Image:
 
     entries = [
         ("01-02 14:05:31", "CONNECTED", "HEAD https://connectivitycheck.gstatic.com/generate_204 · 42 ms · rolling loss 0% · jitter 3ms · score 100"),
+        ("01-02 14:05:26", "ADBLOCK", "Blocked ads.example.net (DNS sinkhole)"),
         ("01-02 14:05:18", "NETWORK", "Wi-Fi available"),
         ("01-02 14:05:10", "PORTAL", "Redirect to a different host/scheme detected - captive portal sign-in may be required"),
         ("01-02 14:04:59", "RECOVERY", "Manual network revalidation started"),
@@ -695,120 +695,221 @@ def render_logs() -> Image.Image:
 def render_history() -> Image.Image:
     image, draw = base_screen(
         "Session history",
-        "Summaries of recent monitoring sessions, stored only on this device. Up to 10 sessions are kept.",
+        "Health overview and summaries of recent monitoring sessions, stored only on this device. Up to 50 sessions are kept.",
     )
-    y = 380
-    for label, x in [("Export CSV", 64), ("Clear", 330)]:
+    y = 400
+    for label, x in [("Export CSV", 64), ("Export JSON", 340), ("Clear", 700)]:
         w, h = text_size(draw, label, font(24))
         rounded(draw, (x, y, x + w + 60, y + h + 32), 20, fill=(16, 32, 46), outline=CYAN, width=2)
         draw.text((x + 30, y + 14), label, font=font(24), fill=CYAN)
 
+    # Health overview card
     top = y + 110
-    card(draw, (64, top, 1016, 1860), 38)
-    draw.text((100, top + 36), "Started · Duration · Probes · Avg latency · Loss · Score", font=font(21), fill=CYAN)
+    card(draw, (64, top, 1016, top + 408), 38)
+    draw.text((100, top + 30), "HEALTH OVERVIEW", font=font(23), fill=CYAN)
+    draw.text((100, top + 78), "Last 24 hours", font=font(28), fill=TEXT)
+    draw.text((100, top + 118), "99.2% uptime  ·  p50 42 ms  ·  p95 88 ms  ·  1 outage", font=font(23), fill=MUTED)
+    draw.text((100, top + 170), "Last 7 days", font=font(28), fill=TEXT)
+    draw.text((100, top + 210), "98.6% uptime  ·  p50 46 ms  ·  p95 102 ms  ·  4 outages", font=font(23), fill=MUTED)
+    draw.text((100, top + 268), "HOURLY UPTIME · LAST 24 HOURS", font=font(18), fill=DIM)
+    chart_left, chart_right = 100, 976
+    base_y = top + 368
+    heights = [52, 48, 60, 54, 70, 34, 64, 76, 56, 62, 40, 72, 68, 58, 50, 78, 66, 32, 74, 60, 52, 68, 70, 64]
+    slot = (chart_right - chart_left) / len(heights)
+    for i, value in enumerate(heights):
+        x0 = int(chart_left + i * slot + 5)
+        x1 = int(chart_left + (i + 1) * slot - 5)
+        color = ORANGE if value < 45 else (GREEN if value > 68 else CYAN)
+        draw.rounded_rectangle([x0, base_y - value, x1, base_y], radius=7, fill=color)
+
+    # Sessions card
+    sy = top + 438
+    card(draw, (64, sy, 1016, sy + 900), 38)
+    draw.text((100, sy + 30), "RECENT SESSIONS · STARTED / DURATION / PROBES / LATENCY / LOSS / SCORE", font=font(18), fill=CYAN)
     rows = [
-        (("2027-01-02 10:42", "12m 30s", "50 probes", "41 ms", "0%", "98")),
-        (("2027-01-02 09:10", "45m 12s", "180 probes", "55 ms", "2%", "92")),
-        (("2027-01-01 22:05", "1h 05m", "260 probes", "63 ms", "4%", "88")),
-        (("2027-01-01 20:18", "8m 05s", "32 probes", "58 ms", "3%", "90")),
-        (("2027-01-01 18:40", "25m 44s", "102 probes", "71 ms", "6%", "84")),
-        (("2027-01-01 15:02", "3m 20s", "13 probes", "49 ms", "8%", "86")),
+        ("2027-01-02 10:42", "12m 30s", "50 probes", "41 ms", "0%", "98", "Wi-Fi · 0 outages"),
+        ("2027-01-02 09:10", "45m 12s", "180 probes", "55 ms", "2%", "92", "Mobile data · 1 outage"),
+        ("2027-01-01 22:05", "1h 05m", "260 probes", "63 ms", "4%", "88", "Wi-Fi · 2 outages"),
+        ("2027-01-01 20:18", "8m 05s", "32 probes", "58 ms", "3%", "90", "Wi-Fi · interrupted"),
     ]
-    ry = top + 92
+    ry = sy + 86
     for index, row in enumerate(rows):
         if index % 2 == 0:
-            rounded(draw, (88, ry - 12, 992, ry + 178), 22, fill=(14, 24, 38))
+            rounded(draw, (88, ry - 10, 992, ry + 190), 22, fill=(14, 24, 38))
         draw.text((112, ry + 2), row[0], font=font(27), fill=TEXT)
         draw.text((112, ry + 42), f"{row[1]}  ·  {row[2]}", font=font(24), fill=MUTED)
-        draw.text((112, ry + 82), f"avg {row[3]}  ·  loss {row[4]}", font=font(24), fill=MUTED)
+        draw.text((112, ry + 82), f"avg {row[3]}  ·  loss {row[4]}  ·  {row[6]}", font=font(22), fill=MUTED)
         score = int(row[5])
         color = GREEN if score >= 90 else CYAN
-        rounded(draw, (760, ry + 26, 952, ry + 118), 24, fill=(16, 40, 52), outline=color, width=3)
-        draw.text((790, ry + 36), str(score), font=font(54), fill=color)
-        draw.text((880, ry + 56), "/100", font=font(22), fill=MUTED)
-        ry += 206
+        rounded(draw, (768, ry + 28, 956, ry + 120), 24, fill=(16, 40, 52), outline=color, width=3)
+        draw.text((796, ry + 38), str(score), font=font(54), fill=color)
+        draw.text((884, ry + 58), "/100", font=font(22), fill=MUTED)
+        ry += 202
     return finish_screen(image, "history", "Illustrative mockup · actual UI may vary")
 
 
 def render_settings() -> Image.Image:
     image, draw = base_screen("Settings")
-    y = 300
+    y = 292
+
     # interval
-    card(draw, (64, y, 1016, y + 196), 34)
-    draw.text((100, y + 28), "Keep-alive interval", font=font(32), fill=TEXT)
-    draw.text((100, y + 74), "Shorter intervals can improve continuity but use more battery and data.", font=font(20), fill=MUTED)
+    card(draw, (64, y, 1016, y + 170), 34)
+    draw.text((100, y + 26), "Keep-alive interval", font=font(31), fill=TEXT)
+    draw.text((100, y + 66), "Shorter intervals can improve continuity but use more battery and data.", font=font(19), fill=MUTED)
     cx = 100
     for label, selected in [("Turbo", False), ("Fast", False), ("Balanced", True), ("Saver", False)]:
-        cx = chip(draw, cx, y + 116, label, selected, size=22)
-    draw.text((100, y + 166), "Current: 15s", font=font(21), fill=CYAN)
-    y += 216
+        cx = chip(draw, cx, y + 102, label, selected, size=21)
+    draw.text((100, y + 144), "Current: 15s", font=font(20), fill=CYAN)
+    y += 186
+
+    # probe & guards
+    card(draw, (64, y, 1016, y + 236), 34)
+    draw.text((100, y + 22), "Probe & reliability guards", font=font(30), fill=TEXT)
+    draw.text((100, y + 84), "Probe", font=font(21), fill=MUTED)
+    cx = 220
+    for label, selected in [("HTTPS", True), ("TCP", False), ("3.5 s timeout", True), ("10 s timeout", False)]:
+        cx = chip(draw, cx, y + 70, label, selected, size=20)
+    guard_cols = [(100, 205, "Wi-Fi only", False), (335, 490, "Metered guard", True), (625, 780, "Battery saver", True)]
+    for lx, tx, label, on in guard_cols:
+        draw.text((lx, y + 148), label, font=font(19), fill=TEXT)
+        toggles(draw, tx, y + 136, on=on)
+    draw.text((100, y + 202), "Wi-Fi only · Metered guard · Battery saver guard · Quiet-hours schedule 08:00-23:00", font=font(18), fill=MUTED)
+    y += 252
 
     # target
-    card(draw, (64, y, 1016, y + 470), 34)
-    draw.text((100, y + 28), "Target server", font=font(32), fill=TEXT)
+    card(draw, (64, y, 1016, y + 392), 34)
+    draw.text((100, y + 26), "Target server", font=font(31), fill=TEXT)
     presets = [
         ("Google connectivity · 204", True),
         ("Cloudflare trace", False),
         ("Dialog Sri Lanka", False),
         ("SLT-MOBITEL Sri Lanka", False),
         ("Hutch Sri Lanka", False),
+        ("Fast.com", False),
     ]
-    py = y + 92
+    py = y + 82
     for label, selected in presets:
         color = CYAN if selected else (90, 110, 130)
-        draw.ellipse([100, py, 134, py + 34], outline=color, width=3)
+        draw.ellipse([100, py, 130, py + 30], outline=color, width=3)
         if selected:
-            draw.ellipse([109, py + 9, 125, py + 25], fill=CYAN)
-        draw.text((152, py - 2), label, font=font(25), fill=TEXT if selected else MUTED)
-        py += 54
-    rounded(draw, (100, py + 2, 980, py + 78), 20, fill=(14, 23, 36), outline=(52, 71, 92), width=2)
-    draw.text((126, py + 22), "Custom HTTPS URL …", font=font(24), fill=DIM)
-    y += 490
-
-    # guardian mode
-    card(draw, (64, y, 1016, y + 210), 34)
-    draw.text((100, y + 28), "Guardian mode", font=font(32), fill=TEXT)
-    cx = 100
-    for label, selected in [("Adaptive", True), ("Radio warm", False), ("Gaming", False), ("Power saver", False)]:
-        cx = chip(draw, cx, y + 86, label, selected, size=22)
-    draw.text((100, y + 158), "Use multi-target fallback", font=font(24), fill=TEXT)
-    toggles(draw, 884, y + 140, on=True)
-    y += 234
+            draw.ellipse([108, py + 8, 122, py + 22], fill=CYAN)
+        draw.text((148, py - 3), label, font=font(23), fill=TEXT if selected else MUTED)
+        py += 45
+    rounded(draw, (620, y + 84, 980, y + 322), 24, fill=(14, 23, 36), outline=(52, 71, 92), width=2)
+    draw.text((648, y + 108), "MULTI-TARGET FALLBACK", font=font(18), fill=CYAN)
+    for idx, label in enumerate(["Primary: Google 204", "Custom: dialog.lk", "Custom: hutch.lk", "Fallback: Cloudflare", "Fallback: gstatic"]):
+        draw.text((648, y + 146 + idx * 32), label, font=font(20), fill=MUTED if idx else TEXT)
+    y += 410
 
     # reliability
-    card(draw, (64, y, 1016, y + 300), 34)
-    draw.text((100, y + 28), "Reliability", font=font(32), fill=TEXT)
+    card(draw, (64, y, 1016, y + 304), 34)
+    draw.text((100, y + 24), "Reliability", font=font(30), fill=TEXT)
     for idx, (label, on) in enumerate(
-        [("Instability alerts", True), ("Alert sound & vibration", True), ("Start monitoring after reboot", False)]
+        [
+            ("Instability alerts", True),
+            ("Outage & recovery alerts", True),
+            ("Alert sound & vibration", True),
+            ("Start monitoring after reboot", False),
+        ]
     ):
-        ty = y + 88 + idx * 66
-        draw.text((100, ty + 6), label, font=font(25), fill=TEXT)
+        ty = y + 66 + idx * 56
+        draw.text((100, ty + 10), label, font=font(22), fill=TEXT)
         toggles(draw, 884, ty, on=on)
-    y += 324
+    y += 320
 
     # appearance
-    card(draw, (64, y, 1016, y + 250), 34)
-    draw.text((100, y + 28), "Appearance & language", font=font(32), fill=TEXT)
-    draw.text((100, y + 76), "Language", font=font(23), fill=MUTED)
-    cx = 100
+    card(draw, (64, y, 1016, y + 252), 34)
+    draw.text((100, y + 20), "Appearance & language", font=font(30), fill=TEXT)
+    draw.text((100, y + 86), "Language", font=font(22), fill=MUTED)
+    cx = 260
     for label, selected in [("System", False), ("English", False), ("Tamil", True)]:
-        cx = chip(draw, cx, y + 114, label, selected, size=22)
-    draw.text((100, y + 190), "Pure black (AMOLED) theme", font=font(24), fill=TEXT)
-    toggles(draw, 884, y + 174, on=False)
-    y += 272
+        cx = chip(draw, cx, y + 68, label, selected, size=21)
+    draw.text((100, y + 138), "Theme", font=font(22), fill=MUTED)
+    cx = 260
+    for label, selected in [("Dark", True), ("Light", False), ("System", False)]:
+        cx = chip(draw, cx, y + 120, label, selected, size=21)
+    draw.text((100, y + 198), "Pure black (AMOLED)", font=font(22), fill=TEXT)
+    toggles(draw, 350, y + 184, on=True)
+    draw.text((560, y + 198), "Dynamic colour", font=font(22), fill=TEXT)
+    toggles(draw, 800, y + 184, on=False)
+    y += 268
 
     # backup & maintenance
-    card(draw, (64, y, 1016, y + 180), 34)
-    draw.text((100, y + 28), "Backup & maintenance", font=font(32), fill=TEXT)
+    card(draw, (64, y, 1016, y + 154), 34)
+    draw.text((100, y + 24), "Backup, diagnostics & maintenance", font=font(30), fill=TEXT)
     cx = 100
-    for label in ["Export settings", "Import settings", "Reconnect now", "Check for updates"]:
-        w, h = text_size(draw, label, font(22))
-        rounded(draw, (cx, y + 92, cx + w + 44, y + 92 + h + 28), 18, fill=(16, 32, 46), outline=(70, 120, 140), width=2)
-        draw.text((cx + 22, y + 104), label, font=font(22), fill=MUTED)
-        cx += w + 62
-        if cx > 820:
-            break
+    for label in ["Export settings", "Import settings", "Export diagnostics", "Check updates"]:
+        w, h = text_size(draw, label, font(19))
+        rounded(draw, (cx, y + 82, cx + w + 40, y + 82 + h + 28), 18, fill=(16, 32, 46), outline=(70, 120, 140), width=2)
+        draw.text((cx + 20, y + 94), label, font=font(19), fill=MUTED)
+        cx += w + 52
     return finish_screen(image, "settings", "Illustrative mockup · actual UI may vary")
+
+
+def render_shield() -> Image.Image:
+    image, draw = base_screen(
+        "Ad block shield",
+        "Local DNS filtering on this device. No browsing traffic is proxied and nothing is uploaded.",
+    )
+    y = 400
+    # status card
+    card(draw, (64, y, 1016, y + 236), 38)
+    draw.ellipse([100, y + 52, 148, y + 100], fill=(22, 60, 74), outline=CYAN, width=3)
+    draw.ellipse([112, y + 64, 136, y + 88], fill=GREEN)
+    draw.text((176, y + 48), "AD BLOCK ACTIVE", font=font(34), fill=CYAN)
+    draw.text((176, y + 96), "Standard filter · 85,916 domains · Cloudflare upstream", font=font(21), fill=MUTED)
+    toggles(draw, 884, y + 62, on=True)
+    metrics = [("BLOCKED", "1,248"), ("ALLOWED", "8,412"), ("TOTAL QUERIES", "9,660")]
+    for i, (label, value) in enumerate(metrics):
+        mx = 100 + i * 300
+        draw.text((mx, y + 148), label, font=font(18), fill=DIM)
+        draw.text((mx, y + 174), value, font=font(40), fill=TEXT, stroke_width=1, stroke_fill=TEXT)
+    y += 258
+
+    # filters
+    card(draw, (64, y, 1016, y + 244), 34)
+    draw.text((100, y + 20), "Filter list & upstream resolver", font=font(30), fill=TEXT)
+    draw.text((100, y + 82), "Filter", font=font(21), fill=MUTED)
+    cx = 220
+    for label, selected in [("Standard · 85k", True), ("Strict · 235k", False), ("Custom", False)]:
+        cx = chip(draw, cx, y + 68, label, selected, size=20)
+    draw.text((100, y + 144), "Upstream", font=font(21), fill=MUTED)
+    cx = 220
+    for label, selected in [("Cloudflare", True), ("Google", False), ("Quad9", False)]:
+        cx = chip(draw, cx, y + 130, label, selected, size=20)
+    draw.text((100, y + 204), "Allowlist 12 domains  ·  Custom blocklist 36 domains  ·  Apply & reload", font=font(20), fill=MUTED)
+    y += 266
+
+    # recent blocked
+    card(draw, (64, y, 1016, y + 450), 34)
+    draw.text((100, y + 26), "RECENTLY BLOCKED", font=font(22), fill=CYAN)
+    items = [
+        ("ads.example.net", "14:32", "Trackers"),
+        ("doubleclick.net", "14:31", "Ads"),
+        ("telemetry.vendor.io", "14:29", "Analytics"),
+        ("scam-offer.top", "14:27", "Scam"),
+        ("banner.adnetwork.com", "14:25", "Ads"),
+        ("pixel.tracker.dev", "14:22", "Trackers"),
+    ]
+    ry = y + 78
+    for index, (domain, time, category) in enumerate(items):
+        if index % 2 == 0:
+            rounded(draw, (88, ry - 8, 992, ry + 46), 16, fill=(14, 24, 38))
+        draw.text((112, ry + 4), domain, font=font(24), fill=TEXT)
+        tag_color = ORANGE if category == "Scam" else CYAN
+        tw, _ = text_size(draw, category, font(19))
+        rounded(draw, (748, ry + 2, 748 + tw + 32, ry + 36), 14, fill=(20, 38, 52))
+        draw.text((764, ry + 7), category, font=font(19), fill=tag_color)
+        draw.text((900, ry + 4), time, font=font(22), fill=DIM)
+        ry += 58
+    y += 472
+
+    # privacy note
+    card(draw, (64, y, 1016, y + 152), 34)
+    draw.text((100, y + 24), "How it works", font=font(28), fill=TEXT)
+    draw.text((100, y + 68), "DNS queries are answered locally with NXDOMAIN for blocked domains.", font=font(21), fill=MUTED)
+    draw.text((100, y + 102), "Allowed lookups are forwarded privately to your chosen resolver.", font=font(21), fill=MUTED)
+    return finish_screen(image, "shield", "Illustrative mockup · actual UI may vary")
 
 
 def render_gif() -> list[Image.Image]:
@@ -833,7 +934,7 @@ def render_gif() -> list[Image.Image]:
         draw = ImageDraw.Draw(image)
         values = [30 + 14 * math.sin((i + frame * 0.7) / 2.2) for i in range(20)]
         draw_sparkline(draw, (58, 336, size - 58, 420), values)
-        draw.text((58, 434), "v2.4.0 · illustrative animation", font=font(16), fill=DIM)
+        draw.text((58, 434), "v2.5.0 · DNS ad block · illustrative animation", font=font(15), fill=DIM)
         frames.append(image)
     return frames
 
@@ -858,6 +959,7 @@ def main():
         ("logs", render_logs()),
         ("history", render_history()),
         ("settings", render_settings()),
+        ("shield", render_shield()),
     ]
     for index, (name, image) in enumerate(screens, start=1):
         image.save(os.path.join(SHOTS, f"{name}.png"), optimize=True)

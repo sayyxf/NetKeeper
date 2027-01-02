@@ -1,1 +1,1 @@
-Private HTTPS reachability monitor with keep-alive and live logs.
+Private HTTPS monitor with keep-alive, logs and DNS ad block.

@@ -1,0 +1,15 @@
+NetKeeper Ad Block third-party filter attribution
+==================================================
+
+adblock_standard.txt is derived from the StevenBlack/hosts unified hosts file.
+Project: https://github.com/StevenBlack/hosts
+License: MIT (https://github.com/StevenBlack/hosts/blob/master/license.txt)
+
+adblock_strict.txt is derived from StevenBlack/hosts plus the Tracking and Scam
+lists from The Block List Project (public domain / MIT).
+Project: https://github.com/blocklistproject/Lists
+License: MIT / Unlicense (see repository LICENSE)
+
+The lists are bundled offline so the on-device DNS filter works without sending
+queries to third parties. Allowed DNS queries are forwarded only to the upstream
+resolver selected by the user (Cloudflare, Google or Quad9).

@@ -4,8 +4,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.ContextCompat
+import com.netoptimizer.app.adblock.AdBlockController
+import com.netoptimizer.app.adblock.AdBlockVpnService
 
-/** Optionally restarts monitoring after reboot when the user opted in and had it enabled. */
+/** Optionally restarts monitoring and ad blocking after reboot when the user opted in. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(
         context: Context,
@@ -22,6 +24,15 @@ class BootReceiver : BroadcastReceiver() {
                 Intent(context, NetworkGuardianService::class.java)
                     .setAction(NetworkGuardianService.ACTION_START_KEEP_ALIVE),
             )
+        }
+        if (AdBlockController.isEnabled(prefs)) {
+            runCatching {
+                ContextCompat.startForegroundService(
+                    context,
+                    Intent(context, AdBlockVpnService::class.java)
+                        .setAction(AdBlockVpnService.ACTION_START),
+                )
+            }
         }
     }
 }

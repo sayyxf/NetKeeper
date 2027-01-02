@@ -21,3 +21,7 @@ captures/
 .externalNativeBuild/
 .cxx/
 .kotlin/
+
+# Python
+__pycache__/
+*.pyc

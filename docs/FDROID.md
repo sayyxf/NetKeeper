@@ -9,8 +9,8 @@ Fastlane-format metadata is provided in `fastlane/metadata/android/en-US/`:
 - `title.txt`
 - `short_description.txt`
 - `full_description.txt`
-- `changelogs/230.txt`, `changelogs/240.txt` (and future version codes)
-- `images/phoneScreenshots/` (4 illustrative phone mockups, 1080×2160)
+- `changelogs/230.txt`, `changelogs/240.txt`, `changelogs/250.txt` (and future version codes)
+- `images/phoneScreenshots/` (5 illustrative phone mockups, 1080×2160)
 - `images/icon.png` (512×512) and `images/featureGraphic.png` (1024×500)
 
 IzzyOnDroid reads fastlane metadata directly and also uses GitHub releases. Tagged releases upload a signed APK (`NetKeeper-vX.Y.Z-premium.apk`) and AAB (`NetKeeper-vX.Y.Z.aab`).
@@ -20,7 +20,7 @@ IzzyOnDroid reads fastlane metadata directly and also uses GitHub releases. Tagg
 F-Droid builds from source using the Gradle wrapper:
 
 ```
-version: v2.4.0
+version: v2.5.0
 commit: <tag commit>
 subdir: app
 gradle:
@@ -42,7 +42,7 @@ None expected:
 
 - No ads.
 - No tracking / analytics.
-- No non-free network services required (the app contacts user-selected HTTPS targets and public connectivity-check fallbacks; all configurable).
+- No non-free network services required (the app contacts user-selected HTTPS targets and public connectivity-check fallbacks; the optional ad blocker forwards allowed DNS queries to Cloudflare, Google or Quad9, selectable in Settings; the in-app update check contacts the public GitHub releases API only when tapped).
 - No in-app purchases.
 - No account requirement.
 

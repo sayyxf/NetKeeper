@@ -41,6 +41,9 @@ class CoreLogicTest {
         assertEquals(LogCategory.EVENTS, LogParser.parse("01-02 14:05:31  [OUTAGE]  Network lost").category)
         assertEquals(LogCategory.EVENTS, LogParser.parse("01-02 14:05:31  [RECOVERED]  Network restored").category)
         assertEquals(LogCategory.EVENTS, LogParser.parse("01-02 14:05:31  [RESUME]  Service restarted").category)
+        assertEquals(LogCategory.EVENTS, LogParser.parse("01-02 14:05:31  [GUARD]  Monitoring paused: metered").category)
+        assertEquals(LogCategory.EVENTS, LogParser.parse("01-02 14:05:31  [ADBLOCK]  Blocked ads.example").category)
+        assertEquals(LogCategory.EVENTS, LogParser.parse("01-02 14:05:31  [UPDATE]  Checked").category)
         assertTrue(
             LogParser
                 .filter(
@@ -68,11 +71,62 @@ class CoreLogicTest {
         val rows = csv.lines()
         assertEquals(3, rows.size)
         assertEquals(
-            "started_at_utc,duration_seconds,total_probes,successful_probes,loss_percent,average_latency_ms,score",
+            "started_at_utc,duration_seconds,total_probes,successful_probes,loss_percent," +
+                "average_latency_ms,score,outage_count,outage_seconds,network_kind,interrupted",
             rows[0],
         )
-        assertEquals("1970-01-01T00:00:01Z,60,10,9,10,42,88", rows[1])
-        assertEquals("1970-01-01T00:00:02Z,120,20,20,0,31,100", rows[2])
+        assertEquals("1970-01-01T00:00:01Z,60,10,9,10,42,88,0,0,,0", rows[1])
+        assertEquals("1970-01-01T00:00:02Z,120,20,20,0,31,100,0,0,,0", rows[2])
+    }
+
+    @Test
+    fun sessionHistory_richerFieldsAndLegacyDecode() {
+        val rich =
+            SessionSummary(
+                startedAt = 10_000L,
+                durationSeconds = 300L,
+                totalProbes = 30,
+                successProbes = 27,
+                lossPercent = 10,
+                averageLatencyMs = 55,
+                score = 91,
+                outageCount = 2,
+                outageDurationSeconds = 45L,
+                networkKind = "wifi",
+                interrupted = true,
+            )
+        assertEquals(listOf(rich), SessionHistory.decode(SessionHistory.encode(listOf(rich))))
+        val legacy = SessionHistory.decode("1000|60|10|9|10|42|88")
+        assertEquals(1, legacy.size)
+        assertEquals(0, legacy.first().outageCount)
+        assertEquals("", legacy.first().networkKind)
+        assertFalse(legacy.first().interrupted)
+        val unknownKind = SessionHistory.decode("1000|60|10|9|10|42|88|1|2|satellite|1").first()
+        assertEquals("", unknownKind.networkKind)
+        assertTrue(unknownKind.interrupted)
+        val json = SessionHistory.toJson(listOf(rich))
+        assertTrue(json.contains("\"outage_count\":2"))
+        assertTrue(json.contains("\"network_kind\":\"wifi\""))
+        assertTrue(json.contains("\"interrupted\":true"))
+    }
+
+    @Test
+    fun sessionHistory_replacesInterruptedSnapshotForSameSession() {
+        val older = SessionSummary(500L, 30L, 3, 3, 0, 20, 100)
+        val interrupted = SessionSummary(1000L, 60L, 5, 4, 20, 45, 70, interrupted = true)
+        val resumedSnapshot = interrupted.copy(durationSeconds = 90L, totalProbes = 8, successProbes = 7, lossPercent = 12)
+        val final = interrupted.copy(durationSeconds = 120L, totalProbes = 12, successProbes = 11, lossPercent = 8)
+        var raw = SessionHistory.add("", older)
+        raw = SessionHistory.addReplacingInterrupted(raw, interrupted)
+        assertEquals(listOf(interrupted, older), SessionHistory.decode(raw))
+        raw = SessionHistory.addReplacingInterrupted(raw, resumedSnapshot)
+        assertEquals(listOf(resumedSnapshot, older), SessionHistory.decode(raw))
+        raw = SessionHistory.addReplacingInterrupted(raw, final)
+        assertEquals(listOf(final, older), SessionHistory.decode(raw))
+        // A different session start keeps both interrupted entries independently.
+        val other = interrupted.copy(startedAt = 2000L)
+        raw = SessionHistory.addReplacingInterrupted(raw, other)
+        assertEquals(listOf(other, final, older), SessionHistory.decode(raw))
     }
 
     @Test
@@ -130,7 +184,7 @@ class CoreLogicTest {
             ).joinToString("\n")
         val decoded = SettingsBackup.decode(raw)
         assertNotNull(decoded)
-        assertEquals(60, decoded!!.intervalSeconds)
+        assertEquals(120, decoded!!.intervalSeconds)
         assertEquals("https://ok.example/x", decoded.customTargets)
         assertEquals("system", decoded.language)
         assertTrue(decoded.multiTarget)

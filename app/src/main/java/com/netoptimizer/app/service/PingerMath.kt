@@ -17,6 +17,7 @@ object PingerMath {
     const val ROLLING_WINDOW = 20
     const val JITTER_WINDOW = 30
     const val MAX_TARGETS = 6
+    const val MAX_INTERVAL_SECONDS = 120
     const val OUTAGE_HOLD_MS = 5 * 60_000L
     const val OUTAGE_AFTER_FAILURES = 3
     const val STATUS_OUTAGE = "OUTAGE"
@@ -102,6 +103,88 @@ object PingerMath {
     fun maxExtraTargets(multiTarget: Boolean): Int = MAX_TARGETS - 1 - if (multiTarget) 2 else 0
 
     /**
+     * Cleans the saved additional-target list: removes blanks, the primary target, duplicates
+     * and entries beyond the usable slots for the current multi-target setting.
+     */
+    fun reconcileExtraTargets(
+        primary: String,
+        extras: List<String>,
+        multiTarget: Boolean,
+    ): List<String> {
+        val result = mutableListOf<String>()
+        val limit = maxExtraTargets(multiTarget)
+        for (extra in extras) {
+            if (result.size >= limit) break
+            if (extra.isBlank() || extra == primary || extra in result) continue
+            result += extra
+        }
+        return result
+    }
+
+    /**
+     * True when the current local time is inside the optional monitoring window.
+     * Windows that cross midnight (for example 22:00 to 06:00) are supported, and
+     * equal start/end values mean the whole day is allowed.
+     */
+    fun isWithinSchedule(
+        nowMinutes: Int,
+        startMinutes: Int,
+        endMinutes: Int,
+        enabled: Boolean,
+    ): Boolean {
+        if (!enabled) return true
+        val now = nowMinutes.coerceIn(0, MINUTES_PER_DAY - 1)
+        val start = startMinutes.coerceIn(0, MINUTES_PER_DAY - 1)
+        val end = endMinutes.coerceIn(0, MINUTES_PER_DAY - 1)
+        if (start == end) return true
+        return if (start < end) {
+            now in start until end
+        } else {
+            now >= start || now < end
+        }
+    }
+
+    const val MINUTES_PER_DAY = 24 * 60
+    const val DEFAULT_LOG_RETENTION = 300
+    val LOG_RETENTIONS = setOf(100, 300, 1000)
+
+    fun normaliseLogRetention(value: Int): Int = if (value in LOG_RETENTIONS) value else DEFAULT_LOG_RETENTION
+
+    /** Parses "HH:mm" into minutes since midnight, or null when invalid. */
+    fun parseTimeOfDay(raw: String): Int? {
+        val parts = raw.trim().split(":")
+        if (parts.size != 2) return null
+        val hour = parts[0].toIntOrNull() ?: return null
+        val minute = parts[1].toIntOrNull() ?: return null
+        if (hour !in 0..23 || minute !in 0..59) return null
+        return hour * 60 + minute
+    }
+
+    /** Formats minutes since midnight as "HH:mm". */
+    fun formatTimeOfDay(minutes: Int): String {
+        val clamped = minutes.coerceIn(0, MINUTES_PER_DAY - 1)
+        return "%02d:%02d".format(clamped / 60, clamped % 60)
+    }
+
+    /** Formats the protected network kind as a stable lowercase code stored in history. */
+    fun networkKindCode(raw: String): String =
+        when (raw.lowercase()) {
+            "wi-fi", "wifi" -> "wifi"
+            "mobile data", "mobile", "cellular" -> "mobile"
+            "ethernet" -> "ethernet"
+            "vpn" -> "vpn"
+            "other" -> "other"
+            else -> "unknown"
+        }
+
+    const val NETWORK_KIND_WIFI = "Wi-Fi"
+    const val NETWORK_KIND_MOBILE = "Mobile data"
+    const val NETWORK_KIND_ETHERNET = "Ethernet"
+    const val NETWORK_KIND_VPN = "VPN"
+    const val NETWORK_KIND_OTHER = "Other"
+    const val NETWORK_KIND_UNKNOWN = "Unknown"
+
+    /**
      * Status shown for a probe result. A failed probe while the default network is gone, or after
      * [OUTAGE_AFTER_FAILURES] consecutive failures on a stale interface, is an OUTAGE (protected
      * session). Other repeated failures are RECOVERING and single failures are UNSTABLE.
@@ -157,7 +240,7 @@ object PingerMath {
                 NetworkGuardianService.MODE_POWER -> 30_000L
                 NetworkGuardianService.MODE_RADIO_WARM -> 8_000L
                 NetworkGuardianService.MODE_GAMING -> 10_000L
-                else -> baseSeconds.coerceIn(5, 60) * 1000L
+                else -> baseSeconds.coerceIn(5, MAX_INTERVAL_SECONDS) * 1000L
             }
         if (!ok || score < DECISION_SCORE_THRESHOLD) return RECOVERY_DELAY_MS
         if (mode != NetworkGuardianService.MODE_ADAPTIVE || score < ADAPTIVE_SLOW_SCORE) return normal

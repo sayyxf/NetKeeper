@@ -34,9 +34,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -54,7 +54,10 @@ internal fun LogsPage(
     val context = LocalContext.current
     var query by remember { mutableStateOf("") }
     var category by remember { mutableStateOf(LogCategory.ALL) }
+    var showClearDialog by remember { mutableStateOf(false) }
     val filtered = remember(logs, query, category) { LogParser.filter(logs, query, category) }
+    val filteredText = remember(filtered) { filtered.joinToString("\n") { it.raw } }
+    val currentFilteredText by rememberUpdatedState(filteredText)
     val exportFailedMessage = stringResource(R.string.toast_export_failed)
     val logsExportedMessage = stringResource(R.string.toast_logs_exported)
     val exportFilename = stringResource(R.string.export_logs_filename)
@@ -67,7 +70,7 @@ internal fun LogsPage(
                 val ok =
                     runCatching {
                         context.contentResolver.openOutputStream(uri)?.use { stream ->
-                            stream.write(logs.toByteArray())
+                            stream.write(currentFilteredText.toByteArray())
                         } ?: error("No output stream")
                     }.isSuccess
                 Toast
@@ -98,16 +101,16 @@ internal fun LogsPage(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                TextButton(onClick = { shareLogs(context, logs) }) {
+                TextButton(onClick = { shareLogs(context, filteredText.ifBlank { logs }) }) {
                     Text(stringResource(R.string.action_share))
                 }
-                TextButton(onClick = { copyLogs(context, logs) }) {
+                TextButton(onClick = { copyLogs(context, filteredText.ifBlank { logs }) }) {
                     Text(stringResource(R.string.action_copy))
                 }
                 TextButton(onClick = { exportLauncher.launch(exportFilename) }) {
                     Text(stringResource(R.string.action_export))
                 }
-                TextButton(onClick = onClear) {
+                TextButton(onClick = { showClearDialog = true }) {
                     Text(stringResource(R.string.action_clear))
                 }
             }
@@ -169,8 +172,11 @@ internal fun LogsPage(
                 ) {
                     items(filtered) { entry ->
                         Card(
-                            colors = CardDefaults.cardColors(containerColor = Color(0xB8172230)),
-                            border = BorderStroke(1.dp, Color(0x223B536B)),
+                            colors =
+                                CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                ),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)),
                         ) {
                             Text(
                                 text = entry.raw,
@@ -182,6 +188,15 @@ internal fun LogsPage(
                 }
             }
         }
+    }
+    if (showClearDialog) {
+        ConfirmDialog(
+            title = stringResource(R.string.logs_clear_title),
+            message = stringResource(R.string.logs_clear_message),
+            confirmLabel = stringResource(R.string.action_clear),
+            onConfirm = onClear,
+            onDismiss = { showClearDialog = false },
+        )
     }
 }
 

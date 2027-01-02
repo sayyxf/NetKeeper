@@ -17,6 +17,7 @@ import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import com.netoptimizer.app.MainActivity
 import com.netoptimizer.app.R
+import com.netoptimizer.app.data.HealthStats
 import com.netoptimizer.app.data.SessionHistory
 import com.netoptimizer.app.data.SessionSummary
 import com.netoptimizer.app.data.TargetResult
@@ -33,6 +34,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
@@ -55,6 +57,7 @@ class NetworkGuardianService : LifecycleService() {
     private var lastAlertState = ""
     private var outageStartedAt = 0L
     private var lastOutageMs = 0L
+    private var totalOutageMs = 0L
     private var outageCount = 0
     private var lastHeartbeatWriteAt = 0L
     private var wakeLock: PowerManager.WakeLock? = null
@@ -167,6 +170,7 @@ class NetworkGuardianService : LifecycleService() {
         lastAlertState = ""
         outageStartedAt = 0L
         lastOutageMs = 0L
+        totalOutageMs = 0L
         outageCount = 0
         latencyHistory.clear()
         latencyByTarget.clear()
@@ -184,6 +188,7 @@ class NetworkGuardianService : LifecycleService() {
         latencySampleCount = prefs.getLong(KEY_LATENCY_COUNT, 0L)
         outageStartedAt = prefs.getLong(KEY_OUTAGE_STARTED_AT, 0L)
         lastOutageMs = prefs.getLong(KEY_LAST_OUTAGE_MS, 0L)
+        totalOutageMs = prefs.getLong(KEY_OUTAGE_TOTAL_MS, 0L)
         outageCount = prefs.getInt(KEY_OUTAGE_COUNT, 0)
         latencyHistory.clear()
         parseLatencyHistory(prefs.getString(KEY_LATENCY_SAMPLES, "") ?: "").forEach { latencyHistory.addLast(it) }
@@ -217,6 +222,7 @@ class NetworkGuardianService : LifecycleService() {
                 totalProbes = prefs.getInt(KEY_TOTAL, 0),
             )
         if (canResume) {
+            recordInterruptedCheckpointFromPrefs(prefs, now)
             restoreSession(prefs)
             sessionStartAt = prefs.getLong(KEY_SESSION_STARTED_AT, now)
             prefs
@@ -235,6 +241,9 @@ class NetworkGuardianService : LifecycleService() {
                 .putLong(KEY_HEARTBEAT, now)
                 .putLong(KEY_SESSION_STARTED_AT, now)
                 .putLong(KEY_NEXT_PROBE_AT, 0L)
+                .putString(KEY_PAUSE_REASON, "")
+                .putInt(KEY_LAST_CHECKPOINT_TOTAL, 0)
+                .putLong(KEY_LAST_CHECKPOINT_AT, 0L)
                 .apply()
         }
         running = true
@@ -266,7 +275,23 @@ class NetworkGuardianService : LifecycleService() {
                     refreshNetworkState()
                     updateHeartbeatIfStale()
                     val prefs = prefs()
+                    val pauseReason = evaluatePauseReason(prefs)
+                    if (pauseReason != null) {
+                        handlePause(pauseReason)
+                        waitWhilePaused()
+                        continue
+                    }
+                    if (!prefs.getString(KEY_PAUSE_REASON, "").isNullOrEmpty()) {
+                        prefs.edit().putString(KEY_PAUSE_REASON, "").apply()
+                        appendEvent("GUARD", "Paused state ended — monitoring resumed")
+                    }
                     val mode = prefs.getString(KEY_MODE, MODE_ADAPTIVE) ?: MODE_ADAPTIVE
+                    val probeMode = prefs.getString(KEY_PROBE_MODE, ProbeEngine.MODE_HTTPS) ?: ProbeEngine.MODE_HTTPS
+                    val timeoutMs =
+                        prefs
+                            .getInt(KEY_PROBE_TIMEOUT_MS, ProbeEngine.DEFAULT_TIMEOUT_MS.toInt())
+                            .toLong()
+                            .coerceIn(ProbeEngine.MIN_TIMEOUT_MS, ProbeEngine.MAX_TIMEOUT_MS)
                     val wasCaptive = prefs.getBoolean(KEY_CAPTIVE_PORTAL, false)
                     // While offline or in a prolonged outage only the first two targets are tried
                     // to fail fast and keep radio wakeups light until the network returns.
@@ -277,7 +302,7 @@ class NetworkGuardianService : LifecycleService() {
                         } else {
                             allTargets
                         }
-                    val batch = probeTargets(selectedTargets)
+                    val batch = probeTargets(selectedTargets, probeMode, timeoutMs)
                     // Drop stale results if the service was stopped or restarted mid-probe.
                     if (!isActive || !running) break
                     val result = batch.selected
@@ -332,15 +357,20 @@ class NetworkGuardianService : LifecycleService() {
                     if (enteringOutage) {
                         outageStartedAt = now
                     }
+                    val healthRaw = prefs.getString(KEY_HEALTH_STATS, "") ?: ""
+                    var healthValue = HealthStats.recordProbe(healthRaw, now, result.ok, lastLatency)
                     if (result.ok && outageStartedAt > 0L) {
                         val outageDuration = (now - outageStartedAt).coerceAtLeast(0L)
                         lastOutageMs = outageDuration
+                        totalOutageMs += outageDuration
                         outageCount++
                         outageStartedAt = 0L
+                        healthValue = HealthStats.recordOutage(healthValue, now, outageDuration)
                         appendEvent(
                             "RECOVERED",
                             "Network restored after ${formatDuration(outageDuration / 1000L)} — session preserved",
                         )
+                        notifyRecovery(outageDuration)
                     }
                     val waitMs =
                         if (outage) {
@@ -356,6 +386,7 @@ class NetworkGuardianService : LifecycleService() {
                         .putString(KEY_LAST_LATENCY, if (lastLatency >= 0) lastLatency.toString() else "")
                         .putString(KEY_LAST_METHOD, result.method)
                         .putString(KEY_LAST_TARGET, result.target)
+                        .putString(KEY_LAST_FAILURE_REASON, if (result.ok) "" else result.failureReason)
                         .putString(KEY_PRIMARY_STATUS, if (batch.primaryOk) "REACHABLE" else "UNREACHABLE")
                         .putInt(KEY_TOTAL, total)
                         .putInt(KEY_SUCCESS, success)
@@ -373,13 +404,15 @@ class NetworkGuardianService : LifecycleService() {
                         .putString(KEY_LATENCY_SAMPLES, latencyHistory.joinToString(","))
                         .putLong(KEY_OUTAGE_STARTED_AT, outageStartedAt)
                         .putLong(KEY_LAST_OUTAGE_MS, lastOutageMs)
+                        .putLong(KEY_OUTAGE_TOTAL_MS, totalOutageMs)
                         .putInt(KEY_OUTAGE_COUNT, outageCount)
                         .putBoolean(KEY_CAPTIVE_PORTAL, captive)
+                        .putString(KEY_HEALTH_STATS, healthValue)
                         .putString(
                             KEY_TARGET_RESULTS,
                             TargetResults.encode(
                                 batch.results.map {
-                                    TargetResult(it.target, it.ok, it.latencyMs, it.method)
+                                    TargetResult(it.target, it.ok, it.latencyMs, it.method, it.failureReason)
                                 },
                             ),
                         ).putInt(KEY_DNS_MS, (timings.dnsMs ?: -1L).toInt())
@@ -402,9 +435,11 @@ class NetworkGuardianService : LifecycleService() {
                                 formatDuration(PingerMath.OUTAGE_HOLD_MS / 1000L),
                         )
                     }
+                    val failureSuffix =
+                        if (!result.ok && result.failureReason.isNotBlank()) " · ${result.failureReason}" else ""
                     appendEvent(
                         state,
-                        "${result.method} ${result.target} · $latencyText ms · rolling loss $loss% · jitter ${jitter}ms · score $score",
+                        "${result.method} ${result.target} · $latencyText ms · rolling loss $loss% · jitter ${jitter}ms · score $score$failureSuffix",
                     )
                     val publishText =
                         if (outage) {
@@ -492,7 +527,58 @@ class NetworkGuardianService : LifecycleService() {
         launchLoop()
     }
 
-    private fun recordSessionSummary() {
+    private fun handlePause(reason: String) {
+        val prefs = prefs()
+        if (prefs.getString(KEY_PAUSE_REASON, "") == reason) return
+        prefs.edit().putString(KEY_PAUSE_REASON, reason).apply()
+        appendEvent("GUARD", "Monitoring paused: $reason")
+        val text =
+            when (reason) {
+                PAUSE_WIFI_ONLY -> getString(R.string.notification_paused_wifi)
+                PAUSE_METERED -> getString(R.string.notification_paused_metered)
+                PAUSE_BATTERY -> getString(R.string.notification_paused_battery)
+                else -> getString(R.string.notification_paused_schedule)
+            }
+        publish(text)
+    }
+
+    private suspend fun waitWhilePaused() {
+        val deadline = System.currentTimeMillis() + PAUSE_RECHECK_MS
+        while (running && System.currentTimeMillis() < deadline) {
+            updateHeartbeatIfStale()
+            if (probeNowRequested.getAndSet(false)) break
+            delay(500L)
+        }
+    }
+
+    private fun evaluatePauseReason(prefs: SharedPreferences): String? {
+        val manager = getSystemService(ConnectivityManager::class.java)
+        val caps = runCatching { manager.getNetworkCapabilities(manager.activeNetwork) }.getOrNull()
+        if (prefs.getBoolean(KEY_WIFI_ONLY, false)) {
+            val onWifi =
+                caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true ||
+                    caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true
+            if (!onWifi) return PAUSE_WIFI_ONLY
+        }
+        if (prefs.getBoolean(KEY_PAUSE_METERED, false)) {
+            val metered = runCatching { manager.isActiveNetworkMetered }.getOrDefault(false)
+            if (metered) return PAUSE_METERED
+        }
+        if (prefs.getBoolean(KEY_PAUSE_BATTERY_SAVER, false)) {
+            val power = getSystemService(PowerManager::class.java)
+            if (power?.isPowerSaveMode == true) return PAUSE_BATTERY
+        }
+        if (prefs.getBoolean(KEY_SCHEDULE_ENABLED, false)) {
+            val calendar = Calendar.getInstance()
+            val nowMinutes = calendar.get(Calendar.HOUR_OF_DAY) * 60 + calendar.get(Calendar.MINUTE)
+            val start = prefs.getInt(KEY_SCHEDULE_START, DEFAULT_SCHEDULE_START)
+            val end = prefs.getInt(KEY_SCHEDULE_END, DEFAULT_SCHEDULE_END)
+            if (!PingerMath.isWithinSchedule(nowMinutes, start, end, enabled = true)) return PAUSE_SCHEDULE
+        }
+        return null
+    }
+
+    private fun recordSessionSummary(interrupted: Boolean = false) {
         if (total <= 0) return
         val now = System.currentTimeMillis()
         val started = if (sessionStartAt > 0L) sessionStartAt else now
@@ -506,10 +592,55 @@ class NetworkGuardianService : LifecycleService() {
                 lossPercent = PingerMath.sessionLossPercent(total, success),
                 averageLatencyMs = avgLatency,
                 score = lastScore,
+                outageCount = outageCount,
+                outageDurationSeconds = totalOutageMs / 1000L,
+                networkKind = PingerMath.networkKindCode(networkKind),
+                interrupted = interrupted,
             )
         val prefs = prefs()
-        val updated = SessionHistory.add(prefs.getString(KEY_SESSION_HISTORY, "") ?: "", summary)
-        prefs.edit().putString(KEY_SESSION_HISTORY, updated).apply()
+        val updated = SessionHistory.addReplacingInterrupted(prefs.getString(KEY_SESSION_HISTORY, "") ?: "", summary)
+        prefs
+            .edit()
+            .putString(KEY_SESSION_HISTORY, updated)
+            .putInt(KEY_LAST_CHECKPOINT_TOTAL, total)
+            .putLong(KEY_LAST_CHECKPOINT_AT, now)
+            .apply()
+    }
+
+    /** Captures probes that were recorded before an abrupt process kill when the service resumes. */
+    private fun recordInterruptedCheckpointFromPrefs(
+        prefs: SharedPreferences,
+        now: Long,
+    ) {
+        val persistedTotal = prefs.getInt(KEY_TOTAL, 0)
+        val checkpointed = prefs.getInt(KEY_LAST_CHECKPOINT_TOTAL, 0)
+        if (persistedTotal <= 0 || persistedTotal <= checkpointed) return
+        val started = prefs.getLong(KEY_SESSION_STARTED_AT, now)
+        val lastProbe = prefs.getLong(KEY_LAST_PROBE_AT, now)
+        val success = prefs.getInt(KEY_SUCCESS, 0)
+        val latencySum = prefs.getLong(KEY_LATENCY_SUM, 0L)
+        val latencyCount = prefs.getLong(KEY_LATENCY_COUNT, 0L)
+        val summary =
+            SessionSummary(
+                startedAt = started,
+                durationSeconds = ((maxOf(lastProbe, started + 1000L) - started) / 1000L).coerceAtLeast(1L),
+                totalProbes = persistedTotal,
+                successProbes = success,
+                lossPercent = PingerMath.sessionLossPercent(persistedTotal, success),
+                averageLatencyMs = if (latencyCount > 0L) (latencySum / latencyCount).toInt() else 0,
+                score = prefs.getInt(KEY_SCORE, 0),
+                outageCount = prefs.getInt(KEY_OUTAGE_COUNT, 0),
+                outageDurationSeconds = prefs.getLong(KEY_OUTAGE_TOTAL_MS, 0L) / 1000L,
+                networkKind = PingerMath.networkKindCode(prefs.getString(KEY_NETWORK_KIND, "") ?: ""),
+                interrupted = true,
+            )
+        val updated = SessionHistory.addReplacingInterrupted(prefs.getString(KEY_SESSION_HISTORY, "") ?: "", summary)
+        prefs
+            .edit()
+            .putString(KEY_SESSION_HISTORY, updated)
+            .putInt(KEY_LAST_CHECKPOINT_TOTAL, persistedTotal)
+            .putLong(KEY_LAST_CHECKPOINT_AT, now)
+            .apply()
     }
 
     private fun resetStats() {
@@ -523,6 +654,9 @@ class NetworkGuardianService : LifecycleService() {
         val prefs = prefs()
         val editor = prefs.edit()
         STATS_KEYS.forEach { editor.remove(it) }
+        editor.putString(KEY_PAUSE_REASON, "")
+        editor.putInt(KEY_LAST_CHECKPOINT_TOTAL, 0)
+        editor.putLong(KEY_LAST_CHECKPOINT_AT, 0L)
         if (wasRunning) {
             val now = System.currentTimeMillis()
             sessionStartAt = now
@@ -565,13 +699,17 @@ class NetworkGuardianService : LifecycleService() {
         val results: List<ProbeResult>,
     )
 
-    private suspend fun probeTargets(targets: List<String>): ProbeBatch =
+    private suspend fun probeTargets(
+        targets: List<String>,
+        mode: String,
+        timeoutMs: Long,
+    ): ProbeBatch =
         coroutineScope {
             val primaryTarget = targets.firstOrNull() ?: DEFAULT_TARGET
             val results =
                 targets
                     .map { target ->
-                        async(Dispatchers.IO) { probeEngine.probe(target) }
+                        async(Dispatchers.IO) { probeEngine.probe(target, mode, timeoutMs) }
                     }.awaitAll()
             val primary = results.firstOrNull { it.target == primaryTarget }
             val selected =
@@ -641,11 +779,15 @@ class NetworkGuardianService : LifecycleService() {
         val prefs = prefs()
         val time = SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
         val old = prefs.getString(KEY_LOGS, "") ?: ""
+        val retention =
+            PingerMath.normaliseLogRetention(
+                prefs.getInt(KEY_LOG_RETENTION, PingerMath.DEFAULT_LOG_RETENTION),
+            )
         val lines =
             (
                 listOf("$time  [$type]  $message") +
                     old.lines().filter { it.isNotBlank() }
-            ).take(300)
+            ).take(retention)
         prefs.edit().putString(KEY_LOGS, lines.joinToString("\n")).apply()
     }
 
@@ -679,7 +821,9 @@ class NetworkGuardianService : LifecycleService() {
             .putLong(KEY_NEXT_PROBE_AT, 0L)
             .apply()
         runCatching {
-            getSystemService(NotificationManager::class.java).cancel(ALERT_NOTIFICATION_ID)
+            val manager = getSystemService(NotificationManager::class.java)
+            manager.cancel(ALERT_NOTIFICATION_ID)
+            manager.cancel(RECOVERY_NOTIFICATION_ID)
         }
         releaseWakeLock()
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -761,6 +905,42 @@ class NetworkGuardianService : LifecycleService() {
             .addAction(reconnectAction)
             .addAction(stopAction)
             .build()
+    }
+
+    private fun notifyRecovery(outageDurationMs: Long) {
+        val prefs = prefs()
+        if (!prefs.getBoolean(KEY_ALERT_ENABLED, true)) return
+        if (!prefs.getBoolean(KEY_RECOVERY_ALERT, true)) return
+        runCatching {
+            val openIntent =
+                PendingIntent.getActivity(
+                    this,
+                    5,
+                    Intent(this, MainActivity::class.java),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+            val channel =
+                if (prefs.getBoolean(KEY_ALERT_SOUND, true)) {
+                    ALERT_CHANNEL_ID
+                } else {
+                    ALERT_SILENT_CHANNEL_ID
+                }
+            val notification =
+                NotificationCompat
+                    .Builder(this, channel)
+                    .setSmallIcon(R.drawable.ic_s_monogram)
+                    .setContentTitle(getString(R.string.notification_recovered_title))
+                    .setContentText(
+                        getString(
+                            R.string.notification_recovered_text,
+                            formatDuration(outageDurationMs / 1000L),
+                        ),
+                    ).setContentIntent(openIntent)
+                    .setAutoCancel(true)
+                    .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                    .build()
+            getSystemService(NotificationManager::class.java).notify(RECOVERY_NOTIFICATION_ID, notification)
+        }
     }
 
     private fun notifyAlert(
@@ -855,6 +1035,7 @@ class NetworkGuardianService : LifecycleService() {
         // Keep KEY_ENABLED and persisted session counters intact: if Android kills the process
         // START_STICKY redelivers a null intent and startMonitoring(resume = true) continues the
         // same session. Explicit stops clear KEY_ENABLED in stopMonitoring().
+        if (running) recordSessionSummary(interrupted = true)
         job?.cancel()
         running = false
         probeNowRequested.set(false)
@@ -888,6 +1069,15 @@ class NetworkGuardianService : LifecycleService() {
         const val HEARTBEAT_STALE_MS = 120_000L
         const val HEARTBEAT_WRITE_INTERVAL_MS = 10_000L
         const val ALERT_THROTTLE_MS = 120_000L
+        const val PAUSE_RECHECK_MS = 10_000L
+        const val DEFAULT_SCHEDULE_START = 8 * 60
+        const val DEFAULT_SCHEDULE_END = 23 * 60
+        const val RECOVERY_NOTIFICATION_ID = 4097
+
+        const val PAUSE_WIFI_ONLY = "wifi_only"
+        const val PAUSE_METERED = "metered"
+        const val PAUSE_BATTERY = "battery"
+        const val PAUSE_SCHEDULE = "schedule"
 
         const val KEY_ALERT_ENABLED = "alert_enabled"
         const val KEY_ALERT_SOUND = "alert_sound"
@@ -896,11 +1086,16 @@ class NetworkGuardianService : LifecycleService() {
         const val KEY_CUSTOM_TARGETS = "custom_targets"
         const val KEY_DATA_USED = "data_used_bytes"
         const val KEY_DNS_MS = "dns_ms"
+        const val KEY_DYNAMIC_COLOR = "dynamic_color"
         const val KEY_ENABLED = "monitoring_enabled"
+        const val KEY_HEALTH_STATS = "health_stats"
         const val KEY_HEARTBEAT = "last_heartbeat"
         const val KEY_INTERVAL = "interval_seconds"
         const val KEY_JITTER = "jitter"
         const val KEY_LANGUAGE = "app_language"
+        const val KEY_LAST_CHECKPOINT_AT = "last_checkpoint_at"
+        const val KEY_LAST_CHECKPOINT_TOTAL = "last_checkpoint_total"
+        const val KEY_LAST_FAILURE_REASON = "last_failure_reason"
         const val KEY_LAST_LATENCY = "last_latency"
         const val KEY_LAST_METHOD = "last_method"
         const val KEY_LAST_OUTAGE_MS = "last_outage_ms"
@@ -910,6 +1105,7 @@ class NetworkGuardianService : LifecycleService() {
         const val KEY_LATENCY_COUNT = "latency_sample_count"
         const val KEY_LATENCY_SAMPLES = "latency_samples"
         const val KEY_LATENCY_SUM = "latency_sum_ms"
+        const val KEY_LOG_RETENTION = "log_retention"
         const val KEY_LOGS = "connection_logs"
         const val KEY_LOSS = "packet_loss"
         const val KEY_MODE = "guardian_mode"
@@ -919,9 +1115,19 @@ class NetworkGuardianService : LifecycleService() {
         const val KEY_NEXT_PROBE_AT = "next_probe_at"
         const val KEY_OUTAGE_COUNT = "outage_count"
         const val KEY_OUTAGE_STARTED_AT = "outage_started_at"
+        const val KEY_OUTAGE_TOTAL_MS = "outage_total_ms"
+        const val KEY_PAUSE_BATTERY_SAVER = "pause_battery_saver"
+        const val KEY_PAUSE_METERED = "pause_metered"
+        const val KEY_PAUSE_REASON = "pause_reason"
         const val KEY_PRIMARY_STATUS = "primary_status"
+        const val KEY_PROBE_MODE = "probe_mode"
+        const val KEY_PROBE_TIMEOUT_MS = "probe_timeout_ms"
         const val KEY_PURE_BLACK = "pure_black"
+        const val KEY_RECOVERY_ALERT = "recovery_alert"
         const val KEY_ROLLING_RESULTS = "rolling_results"
+        const val KEY_SCHEDULE_ENABLED = "schedule_enabled"
+        const val KEY_SCHEDULE_END = "schedule_end_minutes"
+        const val KEY_SCHEDULE_START = "schedule_start_minutes"
         const val KEY_SCORE = "quality_score"
         const val KEY_SESSION_HISTORY = "session_history"
         const val KEY_SESSION_LOSS = "session_packet_loss"
@@ -931,9 +1137,11 @@ class NetworkGuardianService : LifecycleService() {
         const val KEY_TARGET = "target_url"
         const val KEY_TARGET_RESULTS = "target_results"
         const val KEY_TCP_MS = "tcp_ms"
+        const val KEY_THEME_MODE = "theme_mode"
         const val KEY_TLS_MS = "tls_ms"
         const val KEY_TOTAL = "total_probes"
         const val KEY_TTFB_MS = "ttfb_ms"
+        const val KEY_WIFI_ONLY = "wifi_only"
 
         const val MICROSOFT_TARGET = "https://www.msftconnecttest.com/connecttest.txt"
         const val MODE_ADAPTIVE = "ADAPTIVE"
@@ -951,7 +1159,9 @@ class NetworkGuardianService : LifecycleService() {
                 KEY_LAST_LATENCY,
                 KEY_LAST_METHOD,
                 KEY_LAST_TARGET,
+                KEY_LAST_FAILURE_REASON,
                 KEY_PRIMARY_STATUS,
+                KEY_PAUSE_REASON,
                 KEY_TOTAL,
                 KEY_SUCCESS,
                 KEY_CONSECUTIVE_FAILURES,
@@ -966,6 +1176,7 @@ class NetworkGuardianService : LifecycleService() {
                 KEY_LATENCY_SAMPLES,
                 KEY_OUTAGE_STARTED_AT,
                 KEY_LAST_OUTAGE_MS,
+                KEY_OUTAGE_TOTAL_MS,
                 KEY_OUTAGE_COUNT,
                 KEY_CAPTIVE_PORTAL,
                 KEY_TARGET_RESULTS,

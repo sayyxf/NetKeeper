@@ -97,6 +97,16 @@ class ProbeEngineTest {
         assertFalse(result.ok)
         assertEquals(503, result.code)
         assertEquals("HEAD", result.method)
+        assertEquals(ProbeFailure.HTTP_5XX, result.failureReason)
+    }
+
+    @Test
+    fun clientError_isClassifiedAsHttp4xx() {
+        server.enqueue(MockResponse().setResponseCode(404))
+        val result = engine.probe(url())
+        assertFalse(result.ok)
+        assertEquals(404, result.code)
+        assertEquals(ProbeFailure.HTTP_4XX, result.failureReason)
     }
 
     @Test
@@ -104,7 +114,31 @@ class ProbeEngineTest {
         val result = engine.probe("http://insecure.example")
         assertFalse(result.ok)
         assertEquals("INVALID", result.method)
+        assertEquals(ProbeFailure.INVALID, result.failureReason)
         assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun tcpMode_connectsWithoutHttpExchange() {
+        val result = engine.probe(url(), ProbeEngine.MODE_TCP)
+        assertTrue(result.ok)
+        assertEquals("TCP", result.method)
+        assertEquals(null, result.code)
+        assertNotNull(result.latencyMs)
+        assertNotNull(result.timings.tcpMs)
+        assertEquals("", result.failureReason)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun tcpMode_reportsConnectFailureForClosedPort() {
+        val socket = java.net.ServerSocket(0)
+        val closedPort = socket.localPort
+        socket.close()
+        val result = engine.probe("https://localhost:$closedPort/", ProbeEngine.MODE_TCP, 1000L)
+        assertFalse(result.ok)
+        assertEquals("TCP", result.method)
+        assertTrue(result.failureReason in setOf(ProbeFailure.CONNECT, ProbeFailure.NETWORK, ProbeFailure.TIMEOUT))
     }
 
     @Test
@@ -119,13 +153,15 @@ class ProbeEngineTest {
         assertFalse(result.ok)
         assertTrue(result.captivePortal)
         assertEquals("HEAD", result.method)
+        assertEquals(ProbeFailure.CAPTIVE, result.failureReason)
     }
 
     @Test
     fun timeout_isFailure() {
         server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
-        val result = engine.probe(url())
+        val result = engine.probe(url(), timeoutMs = 1000L)
         assertFalse(result.ok)
         assertEquals("ERROR", result.method)
+        assertEquals(ProbeFailure.TIMEOUT, result.failureReason)
     }
 }

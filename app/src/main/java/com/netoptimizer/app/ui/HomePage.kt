@@ -40,16 +40,24 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.netoptimizer.app.R
 import com.netoptimizer.app.data.HomeSnapshot
 import com.netoptimizer.app.service.PingerMath
+import com.netoptimizer.app.util.failureReasonLabel
 import com.netoptimizer.app.util.formatBytes
 import com.netoptimizer.app.util.formatDuration
 import com.netoptimizer.app.util.hostOf
 import com.netoptimizer.app.util.intOrDash
+import com.netoptimizer.app.util.networkKindLabel
+import com.netoptimizer.app.util.networkStateLabel
+import com.netoptimizer.app.util.pauseReasonLabelRes
+import com.netoptimizer.app.util.primaryStatusLabel
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -62,6 +70,7 @@ internal fun HomePage(
     onToggle: (Boolean) -> Unit,
     openSettings: () -> Unit,
 ) {
+    val context = LocalContext.current
     val pulse by rememberInfiniteTransition(label = "pulse").animateFloat(
         initialValue = 0.82f,
         targetValue = 1f,
@@ -77,6 +86,7 @@ internal fun HomePage(
     val score = snapshot.score
     val total = snapshot.total
     val dash = stringResource(R.string.value_dash)
+    val keepAliveToggleDescription = stringResource(R.string.cd_keepalive_toggle)
     val latencyText = if (snapshot.latency.isBlank()) dash else stringResource(R.string.latency_ms, snapshot.latency)
     val headline = stringResource(mascotHeadlineRes(status, score))
     val subtitle = stringResource(mascotSubtitleRes(status, score))
@@ -201,7 +211,14 @@ internal fun HomePage(
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
-                Switch(checked = enabled, onCheckedChange = onToggle)
+                Switch(
+                    checked = enabled,
+                    onCheckedChange = onToggle,
+                    modifier =
+                        Modifier.semantics {
+                            contentDescription = keepAliveToggleDescription
+                        },
+                )
             }
         }
 
@@ -228,6 +245,18 @@ internal fun HomePage(
                     fontWeight = FontWeight.SemiBold,
                     style = MaterialTheme.typography.titleLarge,
                 )
+                if (enabled && snapshot.pauseReason.isNotBlank()) {
+                    Text(
+                        text =
+                            stringResource(
+                                R.string.home_paused_format,
+                                stringResource(pauseReasonLabelRes(snapshot.pauseReason)),
+                            ),
+                        color = WarnOrange,
+                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
                 if (outageActive) {
                     Text(
                         text =
@@ -254,12 +283,24 @@ internal fun HomePage(
                         style = MaterialTheme.typography.labelSmall,
                     )
                 }
+                if (snapshot.outageCount > 0) {
+                    Text(
+                        text =
+                            stringResource(
+                                R.string.home_outage_summary,
+                                snapshot.outageCount,
+                                formatDuration(snapshot.outageTotalMs / 1000L),
+                            ),
+                        color = TextMuted,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
                 Text(
                     text =
                         stringResource(
                             R.string.session_summary,
-                            snapshot.networkKind,
-                            snapshot.networkState,
+                            networkKindLabel(context, snapshot.networkKind),
+                            networkStateLabel(context, snapshot.networkState),
                             if (total == 0) dash else score.toString(),
                         ),
                     color = TextMuted,
@@ -269,12 +310,23 @@ internal fun HomePage(
                     text =
                         stringResource(
                             R.string.session_meta,
-                            snapshot.primaryStatus,
+                            primaryStatusLabel(context, snapshot.primaryStatus),
                             if (total == 0) dash else "${snapshot.sessionLoss}%",
                         ),
                     color = TextMuted,
                     style = MaterialTheme.typography.labelSmall,
                 )
+                if (!outageActive && snapshot.lastFailureReason.isNotBlank()) {
+                    Text(
+                        text =
+                            stringResource(
+                                R.string.home_failure_reason,
+                                failureReasonLabel(context, snapshot.lastFailureReason),
+                            ),
+                        color = WarnOrange,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
                 if (snapshot.captivePortal) {
                     Text(
                         text = stringResource(R.string.captive_portal_warning),
@@ -394,14 +446,23 @@ internal fun HomePage(
                             result.latencyMs?.let {
                                 stringResource(R.string.latency_ms, it.toString())
                             } ?: dash
-                        Text(
-                            text =
+                        val text =
+                            if (!result.ok && result.failureReason.isNotBlank()) {
+                                stringResource(
+                                    R.string.target_result_fail_reason_format,
+                                    hostOf(result.url),
+                                    failureReasonLabel(context, result.failureReason),
+                                )
+                            } else {
                                 stringResource(
                                     R.string.target_result_format,
                                     hostOf(result.url),
                                     okText,
                                     latency,
-                                ),
+                                )
+                            }
+                        Text(
+                            text = text,
                             color = if (result.ok) GoodGreen else WarnOrange,
                             style = MaterialTheme.typography.bodySmall,
                         )

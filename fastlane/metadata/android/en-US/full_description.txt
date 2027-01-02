@@ -1,31 +1,33 @@
-NetKeeper (formerly SAYYXF PINGER) is a lightweight, privacy-friendly network keep-alive and HTTPS reachability monitor for Android 8.0+.
+NetKeeper (formerly SAYYXF PINGER) is a lightweight, privacy-friendly network keep-alive, HTTPS reachability monitor and on-device DNS ad blocker for Android 8.0+.
 
 Stay connected. Stay in control.
 
-NetKeeper runs a user-started foreground service that periodically checks whether your connection can actually reach the internet, then shows live latency, rolling loss, jitter, response bytes and a 0–100 connection quality score with a latency trend graph.
+NetKeeper runs a user-started foreground service that periodically checks whether your connection can actually reach the internet, then shows live latency, rolling loss, jitter, response bytes and a 0–100 connection quality score with a latency trend graph. Add the optional Shield to block ads, trackers and scam domains locally through DNS.
 
 Key features:
 • One-tap Keep-Alive with a Quick Settings tile, home screen widget and app shortcuts
+• Built-in DNS ad blocker (Shield tab): Standard (85k domains) or Strict (235k domains) offline lists, allowlist, custom blocklist, live blocked/allowed stats, recently blocked domains and a Stop action in its notification
+• The ad-block tunnel is used only for DNS on your device — allowed lookups go to Cloudflare, Google or Quad9, and browsing traffic is never proxied or inspected
 • Outage guard protects your session through multi-minute network drops and resumes automatically
-• Live network dashboard: status, latency, loss, jitter, quality score, target, request method and response bytes
+• Live network dashboard: status, latency, loss, jitter, quality score, target, request method, response bytes and classified failure reasons (DNS, timeout, TLS, connect, HTTP, captive portal)
+• HTTPS or TCP-connect probe modes with 2 / 3.5 / 5 / 8-second timeouts
 • Latency trend sparkline and expressive network mascot with 7 moods
 • DNS / TCP / TLS / TTFB latency breakdown
 • Adaptive, Radio warm, Gaming and Power saver guardian modes with multi-target fallback
 • Presets for Google, Cloudflare, Dialog, SLT-MOBITEL, Hutch, Fast.com, Microsoft and Apple, plus custom HTTPS targets (add, remove and reorder)
 • Captive portal detection for Wi-Fi sign-in pages
-• Real-time connection logs with search, category filters, Share, Copy and file export
-• Session history with CSV export
-• Optional instability and outage alerts with sound & vibration control
+• Guards: pause on Wi-Fi-only networks, metered networks, battery saver, or during your quiet-hours schedule
+• Real-time connection logs with search, category filters, Share, Copy and file export; configurable retention (100 / 300 / 1000 lines)
+• Session history with outage details, network kind, interrupted markers, CSV + JSON export and a 24-hour / 7-day health dashboard (uptime, p50/p95 latency, outages, hourly chart)
+• Optional instability, outage and recovery alerts with sound & vibration control
 • Tamil and English interface with an in-app language selector
-• Optional AMOLED pure-black theme
-• Settings export/import to a local file
+• System / Dark / Light theme, AMOLED pure black and optional dynamic colour
+• Settings backup V2 (with optional history and logs), diagnostics export and in-app update check
 • Opt-in start after reboot (off by default)
 • No accounts, no ads, no analytics, no trackers
 
 Important:
-HTTP timing is not ICMP ping. NetKeeper measures HTTPS reachability and application-level response time. It does not tunnel your traffic, does not bypass ISP throttling and does not guarantee lower latency. Background monitoring may be limited by aggressive battery optimisation on some devices; NetKeeper includes shortcuts to notification and battery settings to help.
+HTTP timing is not ICMP ping. NetKeeper measures HTTPS reachability and application-level response time. It does not tunnel your browsing traffic, does not bypass ISP throttling and does not guarantee lower latency. Ad blocking filters the system DNS resolver; apps that use their own hard-coded DNS-over-HTTPS/TLS servers may bypass it. Background monitoring may be limited by aggressive battery optimisation on some devices; NetKeeper includes shortcuts to notification and battery settings to help.
 
 Privacy:
-All stats, logs and settings stay on your device. Nothing is uploaded anywhere. See PRIVACY.md in the repository.
-
-NetKeeper is open source (MIT) by Sayyaf Sameer (sayyxf).
+All stats, logs, settings, health aggregates and ad-block rules stay on your device. Nothing is uploaded to the developer. See PRIVACY.md in the repository. NetKeeper is open source (MIT) by Sayyaf Sameer (sayyxf).

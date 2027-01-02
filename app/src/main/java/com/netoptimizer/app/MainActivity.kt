@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -13,12 +14,14 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +40,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
+import com.netoptimizer.app.adblock.AdBlockController
+import com.netoptimizer.app.data.HealthStats
 import com.netoptimizer.app.data.HomeSnapshot
 import com.netoptimizer.app.data.SessionHistory
 import com.netoptimizer.app.data.readHomeSnapshot
@@ -45,6 +50,7 @@ import com.netoptimizer.app.ui.HistoryPage
 import com.netoptimizer.app.ui.HomePage
 import com.netoptimizer.app.ui.LogsPage
 import com.netoptimizer.app.ui.SettingsPage
+import com.netoptimizer.app.ui.ShieldPage
 import com.netoptimizer.app.ui.theme.SayyxfTheme
 import kotlinx.coroutines.delay
 import android.graphics.Color as AndroidColor
@@ -53,6 +59,7 @@ enum class Page {
     HOME,
     LOGS,
     HISTORY,
+    SHIELD,
     SETTINGS,
 }
 
@@ -66,6 +73,21 @@ class MainActivity : ComponentActivity() {
             ActivityResultContracts.RequestPermission(),
         ) { }
 
+    private val vpnConsent =
+        registerForActivityResult(
+            ActivityResultContracts.StartActivityForResult(),
+        ) { result ->
+            if (result.resultCode == RESULT_OK) {
+                AdBlockController.enable(this)
+            } else {
+                prefs()
+                    .edit()
+                    .putBoolean(AdBlockController.KEY_ENABLED, false)
+                    .putString(AdBlockController.KEY_LAST_ERROR, getString(R.string.adblock_error_consent))
+                    .apply()
+            }
+        }
+
     override fun attachBaseContext(newBase: Context) {
         appliedLanguage = LocaleHelper.language(newBase)
         super.attachBaseContext(LocaleHelper.wrap(newBase))
@@ -77,8 +99,9 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
         )
-        if (Build.VERSION.SDK_INT >= 33) {
-            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        if (savedInstanceState != null) {
+            currentPage =
+                Page.entries.getOrNull(savedInstanceState.getInt(KEY_CURRENT_PAGE, 0)) ?: Page.HOME
         }
         handleIntent(intent)
         setContent {
@@ -91,6 +114,14 @@ class MainActivity : ComponentActivity() {
                 remember(prefsVersion) {
                     prefs.getBoolean(NetworkGuardianService.KEY_PURE_BLACK, false)
                 }
+            val themeMode =
+                remember(prefsVersion) {
+                    prefs.getString(NetworkGuardianService.KEY_THEME_MODE, "dark") ?: "dark"
+                }
+            val dynamicColor =
+                remember(prefsVersion) {
+                    prefs.getBoolean(NetworkGuardianService.KEY_DYNAMIC_COLOR, false)
+                }
             val language =
                 remember(prefsVersion) {
                     prefs.getString(NetworkGuardianService.KEY_LANGUAGE, LocaleHelper.SYSTEM)
@@ -101,7 +132,26 @@ class MainActivity : ComponentActivity() {
                     recreate()
                 }
             }
-            SayyxfTheme(pureBlack = pureBlack) {
+            val darkTheme =
+                when (themeMode) {
+                    "light" -> false
+                    "dark" -> true
+                    else -> isSystemInDarkTheme()
+                }
+            LaunchedEffect(darkTheme) {
+                val barStyle =
+                    if (darkTheme) {
+                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                    }
+                enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+            }
+            SayyxfTheme(
+                pureBlack = pureBlack,
+                themeMode = themeMode,
+                dynamicColor = dynamicColor,
+            ) {
                 NetKeeperApp(
                     page = currentPage,
                     onPageChange = { currentPage = it },
@@ -109,9 +159,15 @@ class MainActivity : ComponentActivity() {
                     stop = ::stopMonitoring,
                     reconnectNow = ::forceReconnect,
                     resetSession = ::resetSession,
+                    toggleAdBlock = ::toggleAdBlock,
                 )
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt(KEY_CURRENT_PAGE, currentPage.ordinal)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -125,12 +181,19 @@ class MainActivity : ComponentActivity() {
             ACTION_SHORTCUT_START -> startMonitoring()
             ACTION_SHORTCUT_STOP -> stopMonitoring()
             ACTION_SHORTCUT_LOGS, NetworkGuardianService.ACTION_OPEN_LOGS -> currentPage = Page.LOGS
+            ACTION_OPEN_ADBLOCK -> currentPage = Page.SHIELD
         }
     }
 
     private fun prefs(): SharedPreferences = getSharedPreferences(NetworkGuardianService.PREFS, Context.MODE_PRIVATE)
 
     private fun startMonitoring() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
         prefs()
             .edit()
             .putBoolean(NetworkGuardianService.KEY_ENABLED, true)
@@ -172,10 +235,31 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    private fun toggleAdBlock(enabled: Boolean) {
+        if (!enabled) {
+            AdBlockController.disable(this)
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        val consent = runCatching { VpnService.prepare(this) }.getOrNull()
+        if (consent != null) {
+            vpnConsent.launch(consent)
+        } else {
+            AdBlockController.enable(this)
+        }
+    }
+
     companion object {
+        const val ACTION_OPEN_ADBLOCK = "com.netoptimizer.app.action.OPEN_ADBLOCK"
         const val ACTION_SHORTCUT_START = "com.netoptimizer.app.action.SHORTCUT_START"
         const val ACTION_SHORTCUT_STOP = "com.netoptimizer.app.action.SHORTCUT_STOP"
         const val ACTION_SHORTCUT_LOGS = "com.netoptimizer.app.action.SHORTCUT_LOGS"
+        const val KEY_CURRENT_PAGE = "current_page"
     }
 }
 
@@ -204,6 +288,7 @@ private fun NetKeeperApp(
     stop: () -> Unit,
     reconnectNow: () -> Unit,
     resetSession: () -> Unit,
+    toggleAdBlock: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     val prefs =
@@ -262,6 +347,14 @@ private fun NetKeeperApp(
                     label = { Text(stringResource(R.string.nav_history)) },
                 )
                 NavigationBarItem(
+                    selected = page == Page.SHIELD,
+                    onClick = { onPageChange(Page.SHIELD) },
+                    icon = {
+                        Icon(Icons.Rounded.Security, contentDescription = stringResource(R.string.nav_shield))
+                    },
+                    label = { Text(stringResource(R.string.nav_shield)) },
+                )
+                NavigationBarItem(
                     selected = page == Page.SETTINGS,
                     onClick = { onPageChange(Page.SETTINGS) },
                     icon = {
@@ -305,13 +398,31 @@ private fun NetKeeperApp(
                                 prefs.getString(NetworkGuardianService.KEY_SESSION_HISTORY, "") ?: "",
                             )
                         }
+                    val health =
+                        remember(prefsVersion) {
+                            HealthStats.decode(
+                                prefs.getString(NetworkGuardianService.KEY_HEALTH_STATS, "") ?: "",
+                            )
+                        }
                     HistoryPage(
                         sessions = sessions,
+                        health = health,
+                        now = now,
                         onClear = {
-                            prefs.edit().remove(NetworkGuardianService.KEY_SESSION_HISTORY).apply()
+                            prefs
+                                .edit()
+                                .remove(NetworkGuardianService.KEY_SESSION_HISTORY)
+                                .remove(NetworkGuardianService.KEY_HEALTH_STATS)
+                                .apply()
                         },
                     )
                 }
+                Page.SHIELD ->
+                    ShieldPage(
+                        prefsVersion = prefsVersion,
+                        now = now,
+                        onToggle = toggleAdBlock,
+                    )
                 Page.SETTINGS ->
                     SettingsPage(
                         prefsVersion = prefsVersion,
